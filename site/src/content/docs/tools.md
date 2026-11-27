@@ -114,7 +114,6 @@ newt gives every agent a few tools of its own, so your servers can't use these n
 | `read_file`, `glob`, `grep` | Reading pages |
 | `remember` | Saving one fact for good, like "Lives in Lisbon". It's kept in history like a `durable` call. |
 | `load_skill` | Loading a [skill](../skills/) |
-| `batch` | Running several tool calls at once |
 | `end_turn` | Ending the turn |
 | `checkpoint` | Writing the checkpoint during [compaction](../design/#what-happens-when-history-gets-long) |
 

@@ -1,10 +1,9 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use futures_util::FutureExt;
 use futures_util::future::{Shared, join_all};
 use futures_util::stream::{self, StreamExt};
 
-use crate::batch_tool::{expand, project};
 use crate::checkpoint::Checkpoint;
 use crate::journal::{Journal, JournalError, Replay};
 use crate::message::{ToolCall, ToolResult};
@@ -27,7 +26,6 @@ use plan::{END_TURN_BLOCKED, Plan, Planned, failure, plan_calls};
 pub(crate) struct Batch {
     pub(crate) results: Vec<ToolResult>,
     pub(crate) summaries: HashMap<String, String>,
-    pub(crate) kept: HashSet<String>,
     pub(crate) end: Option<EndTurn>,
     pub(crate) checkpoint: Option<Checkpoint>,
     pub(crate) effects: bool,
@@ -83,15 +81,21 @@ pub(crate) async fn run_tools<M, H: ToolHost, S, J: Journal>(
     replay: &Replay,
     early: &mut Early,
 ) -> Batch {
-    let expanded = expand(model_calls, context.retention);
-    let tool_calls = expanded.calls.as_slice();
+    let resolved: Vec<ToolCall> = model_calls
+        .iter()
+        .map(|call| ToolCall {
+            name: crate::tools::resolve_name(&call.name, context.retention),
+            ..call.clone()
+        })
+        .collect();
+    let tool_calls = resolved.as_slice();
     let (host, journal) = (deps.host, deps.journal);
     let Planned {
         plans,
         mut end,
         end_slot,
         checkpoint,
-    } = plan_calls(tool_calls, &expanded.preset, context, replay);
+    } = plan_calls(tool_calls, context, replay);
 
     let Lanes {
         mut slots,
@@ -156,13 +160,6 @@ pub(crate) async fn run_tools<M, H: ToolHost, S, J: Journal>(
             slot.unwrap_or_else(|| (failure("internal error: tool was never scheduled"), 0))
         })
         .collect();
-    for (slot, projection) in &expanded.projections {
-        if let Some((output, _)) = outputs.get_mut(*slot)
-            && !output.is_error
-        {
-            output.content = project(&output.content, projection);
-        }
-    }
     let batch_failed = tool_calls
         .iter()
         .zip(&outputs)
@@ -179,7 +176,7 @@ pub(crate) async fn run_tools<M, H: ToolHost, S, J: Journal>(
     }
 
     apply_workspace_changes(tool_calls, &mut outputs, context, replay);
-    let mut batch = finish_batch(&expanded, outputs, end, context, deps.sink);
+    let mut batch = finish_batch(tool_calls, outputs, end, context, deps.sink);
     batch.checkpoint = checkpoint;
     batch
 }

@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Removed
+
+- **The `batch` built-in tool.** Models already return several tool calls in one step, so it only added a tool to choose from and a layer that unpacked and refolded calls, with no gain in the benchmarks. A `builtin_tools` list that names `batch` still parses and selects nothing, so agent settings keep working. Library users: `newt_core::batch_tool` is gone, and `TurnRecord` no longer has `kept`, which only `batch` filled.
+
 ### Added
 
 - **`history` in the agent's `newt` settings** chooses what of each turn becomes history from the `newt` binary: `retained` (the default) or `keep_all_tool_calls`. Before, only a Rust caller building its own server could choose.

@@ -31,8 +31,6 @@ pub struct TurnRecord<'a> {
     pub retention: &'a HashMap<String, Retention>,
     /// Each call's `newt/summary`, by call id.
     pub summaries: &'a HashMap<String, String>,
-    /// Calls the turn asked to keep whatever their retention.
-    pub kept: &'a HashSet<String>,
 }
 
 /// The default: `ephemeral` calls are dropped, and a kept call's result is
@@ -47,11 +45,9 @@ impl HistoryPolicy for Retained {
             .iter()
             .flat_map(Message::tool_calls)
             .filter(|call| {
-                turn.kept.contains(&call.id)
-                    || turn
-                        .retention
-                        .get(&call.name)
-                        .is_some_and(|retention| *retention != Retention::Ephemeral)
+                turn.retention
+                    .get(&call.name)
+                    .is_some_and(|retention| *retention != Retention::Ephemeral)
             })
             .map(|call| call.id.clone())
             .collect();
@@ -92,7 +88,6 @@ impl HistoryPolicy for KeepAllToolCalls {
 pub(crate) struct CommitRules<'a> {
     pub retention: &'a HashMap<String, Retention>,
     pub summaries: &'a HashMap<String, String>,
-    pub kept: &'a HashSet<String>,
     pub harness_notes: &'a HashSet<usize>,
 }
 
@@ -125,7 +120,6 @@ pub(crate) fn committed_messages(
         messages,
         retention: rules.retention,
         summaries: rules.summaries,
-        kept: rules.kept,
     });
     check_pairs(&committed)?;
     Ok(committed)
@@ -239,7 +233,6 @@ mod tests {
         let rules = CommitRules {
             retention: &retention,
             summaries: &summaries,
-            kept: &HashSet::new(),
             harness_notes: &harness_notes,
         };
         let committed = committed_messages(&Retained, scratch.clone(), &rules).unwrap();
@@ -308,7 +301,6 @@ mod tests {
         let rules = CommitRules {
             retention: &HashMap::new(),
             summaries: &HashMap::new(),
-            kept: &HashSet::new(),
             harness_notes: &HashSet::new(),
         };
         let error = committed_messages(&DropsResults, scratch, &rules).unwrap_err();

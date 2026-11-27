@@ -25,7 +25,7 @@ where
         return None;
     }
     let call = ToolCall {
-        name: crate::batch_tool::resolve_name(&call.name, context.retention),
+        name: crate::tools::resolve_name(&call.name, context.retention),
         ..call
     };
     if !context.retention.contains_key(&call.name) {

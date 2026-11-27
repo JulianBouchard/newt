@@ -463,7 +463,7 @@ async fn the_home_chooses_which_builtin_tools_the_agent_gets() {
     let prepared = prepare(&backend(some).await, "ana").await;
     assert!(
         prepared.settings.builtin_tools.offers("read_file")
-            && !prepared.settings.builtin_tools.offers("batch")
+            && !prepared.settings.builtin_tools.offers("remember")
     );
 
     let unknown = App::home();

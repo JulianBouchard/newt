@@ -8,7 +8,7 @@ This document specifies what an application implements for newt, and the small e
 
 There is nothing else to implement: an agent is its agent core, plus any extra servers. The guides on the docs site explain how to use each part; this page is the exact contract.
 
-It is written from `crates/newt-server/src/home/`, `crates/newt-server/src/http.rs`, `crates/newt-server/src/mcp/`, `crates/newt-core/src/{workspace,tools,skills,checkpoint,batch,commit}.rs`, `crates/newt-providers` and the reference agent in `crates/newt-demo`. Anything not confirmed in code is marked "(unverified)".
+It is written from `crates/newt-server/src/home/`, `crates/newt-server/src/http.rs`, `crates/newt-server/src/mcp/`, `crates/newt-core/src/{workspace,tools,skills,checkpoint,batch,commit}.rs` (`batch` there is how one model step's tool calls run), `crates/newt-providers` and the reference agent in `crates/newt-demo`. Anything not confirmed in code is marked "(unverified)".
 
 Terms: an **agent** is a name in `[agents.<name>]` in `server.toml`. A **session** is one conversation of one agent, identified by a **session key**, a string of 1 to 200 bytes with no `/`. A **turn** is one run of the model loop over the events that arrived for a session. A server **has the newt extension** when it declares `capabilities.extensions.newt`; the agent core always counts as one.
 
@@ -68,7 +68,7 @@ The agent core declares the agent in `capabilities.extensions.newt` of its `serv
 | `max_turn_tokens` | integer | no | none | Input plus output tokens one turn may spend across its model calls. Past it, the model is told to send what it has and call `end_turn`; if its next call does not end the turn, the turn fails. |
 | `recite` | boolean | no | `false` | Recitation: on long turns, from the fifth model call and every fourth after, append a `<goal>` note quoting the turn's events. Lives in scratch only. Experimental. |
 | `require_end_turn` | boolean | no | `false` | Every turn must end with `end_turn`, which must say what the turn recorded (`recorded`) or why there was nothing new (`nothing_new`); a reply with no tool calls gets a reminder instead of ending the turn. Off: a reply with no tool calls ends the turn. See section 6. |
-| `builtin_tools` | boolean or array of string | no | `true` | Which of newt's built-in tools the agent is offered: `true` for all of them, `false` for none, or the names of the ones to keep (`read_file`, `glob`, `grep`, `end_turn`, `remember`, `batch`, `checkpoint`, `load_skill`). A built-in that is off is not in the tool list, and a call to it gets an unknown-tool error. Without `load_skill` the skills index leaves the system prompt too. A compaction turn always gets `checkpoint`. Any other name, or `require_end_turn` without `end_turn`, is refused when newt connects. |
+| `builtin_tools` | boolean or array of string | no | `true` | Which of newt's built-in tools the agent is offered: `true` for all of them, `false` for none, or the names of the ones to keep (`read_file`, `glob`, `grep`, `end_turn`, `remember`, `checkpoint`, `load_skill`). `batch`, a built-in until 2.6, is still accepted in the list and selects nothing. A built-in that is off is not in the tool list, and a call to it gets an unknown-tool error. Without `load_skill` the skills index leaves the system prompt too. A compaction turn always gets `checkpoint`. Any other name, or `require_end_turn` without `end_turn`, is refused when newt connects. |
 | `history_budget` | integer | no | 60000 | Tokens of live history before compaction. Must be at least 1000. |
 | `page_index_wait_ms` | integer | no | 2000 | How long a turn's first model call waits for the page index (1.4). Past it the turn starts without the index; `0` leaves it out. |
 | `history` | `"retained"` or `"keep_all_tool_calls"` | no | `retained` | What of each turn becomes history. `retained` keeps text, durable and outward calls with their summary or first 500 characters of result, and drops ephemeral calls such as page reads; `keep_all_tool_calls` keeps every call and its full result. |
@@ -290,7 +290,7 @@ What newt does with an extra server depends on whether it has the newt extension
 
 Choosing a server is choosing to trust it: its tool descriptions reach the model's prompt and its results reach the model. Newt only keeps the session's data from servers that did not ask for it, and never takes instructions on retention, pages or state from them.
 
-The agent core's tools keep their names. An extra server's tools are named `<name>__<tool>`, so no two servers' tools can clash. A name longer than 64 characters, the limit model APIs accept, fails the load for the agent core and leaves an extra server out. Tool names must not collide with newt's built-ins: `read_file`, `glob`, `grep`, `end_turn`, `remember`, `batch`, `checkpoint`, `load_skill`. A collision fails the turn with `two tools share the name`.
+The agent core's tools keep their names. An extra server's tools are named `<name>__<tool>`, so no two servers' tools can clash. A name longer than 64 characters, the limit model APIs accept, fails the load for the agent core and leaves an extra server out. Tool names must not collide with newt's built-ins: `read_file`, `glob`, `grep`, `end_turn`, `remember`, `checkpoint`, `load_skill`. A collision fails the turn with `two tools share the name`.
 
 Newt sorts each server's tools by name, so the tool list in the cached prompt prefix is byte-identical whatever order a server lists them in. The agent core's tools come first, then each extra server's in the order `servers` lists them.
 
@@ -336,7 +336,7 @@ Newt sends these in `params._meta` of every `tools/call` to a server with the ne
 | Field | Type | Meaning |
 |---|---|---|
 | `newt/session` | string | The session key, without the agent name. |
-| `newt/idempotency_key` | string | `{agent}/{session}:{turn}:{call id}`. Opaque to you. Stable across retries and replays of the same call (section 4). For a call made through the `batch` tool the call id is `{batch call id}.{index}`. |
+| `newt/idempotency_key` | string | `{agent}/{session}:{turn}:{call id}`. Opaque to you. Stable across retries and replays of the same call (section 4). |
 | `newt/skills_loaded` | array of string | Skills the agent has loaded this turn, sorted. Lets a handler refuse an action until the right skill was read. |
 | `newt/pages_read` | array of `{ path, version }` | Pages the agent has read this turn, sorted by path, with the version newt holds. Lets a handler refuse to act on a page that has since changed. |
 | `newt/state` | any JSON | The session's state as the turn holds it now (1.3), with any patches applied so far. Absent when there is none. |
@@ -373,7 +373,7 @@ Set on the `tools/call` result by a server with the newt extension; ignored from
 | `newt/ends_turn` | boolean | Overrides the tool's `newt/ends_turn` for this call: `true` ends the turn after a tool that does not declare it, `false` keeps going after one that does (6). |
 | `newt/pages` | array of page | Fresh page data for the server's own pages: `{ key, path, version, content }`, with the path as the server names it (newt puts an extra server's under its folder). Newt puts these pages in the workspace and clears their stale flag, so the next read needs no refetch. |
 | `newt/state_patch` | object | A JSON merge patch (RFC 7396) applied to the session's state (1.3), saved when the turn commits (see 1.3 for when a patch is lost). Applied whether or not the result is an error. A patch that is not an object is ignored, and the tool output tells the model so. |
-| `newt/turn_state` | any JSON | Replaces the turn state that later calls in this turn receive (2.3). Applied whether or not the result is an error, so a refusal can be counted. Calls that run at the same time (a `batch`) each see the state from before them, and the last result to arrive wins. Starts each turn as `newt/turn`'s `turn_state`, or empty. A turn resumed after a crash replays its journaled tool results without their turn state, so it starts from `newt/turn`'s value there too. |
+| `newt/turn_state` | any JSON | Replaces the turn state that later calls in this turn receive (2.3). Applied whether or not the result is an error, so a refusal can be counted. Calls that run at the same time (several in one model step) each see the state from before them, and the last result to arrive wins. Starts each turn as `newt/turn`'s `turn_state`, or empty. A turn resumed after a crash replays its journaled tool results without their turn state, so it starts from `newt/turn`'s value there too. |
 
 ```json
 {
@@ -410,7 +410,7 @@ Retention decides what a turn leaves in history. Everything the turn added to th
 | `durable` | Call kept. The result is replaced by `newt/summary`; with no summary it is cut to 500 characters. Runs only once its model response is journaled (section 4.1). |
 | `outward` | Kept like `durable`. Also journaled before it runs and run under the rules in section 4. |
 
-Also dropped at commit: the model's reasoning, the turn-context message, and harness reminders. Assistant text is kept. Built-in tools: `read_file`, `glob`, `grep`, `end_turn`, `batch`, `checkpoint` and `load_skill` are `ephemeral`; `remember` is `durable` with the summary `Remembered.`.
+Also dropped at commit: the model's reasoning, the turn-context message, and harness reminders. Assistant text is kept. Built-in tools: `read_file`, `glob`, `grep`, `end_turn`, `checkpoint` and `load_skill` are `ephemeral`; `remember` is `durable` with the summary `Remembered.`.
 
 ## 4. Exactly-once outward calls
 
@@ -431,7 +431,6 @@ What the handler must do:
 Ordering rules in a model step:
 
 - Outward calls run after all other calls of the step, one at a time.
-- At most one outward call per `batch` call; `batch` holds up to 10 calls and cannot contain `batch`, `end_turn` or `checkpoint`.
 - If an outward call fails, the later outward calls of the step are skipped (`Not run: ...`).
 - During compaction no outward call runs.
 - Every tool call, not only outward ones, carries an idempotency key.

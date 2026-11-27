@@ -182,7 +182,6 @@ fn keep_history(
     let rules = CommitRules {
         retention,
         summaries: &state.summaries,
-        kept: &state.kept,
         harness_notes: &state.harness_notes,
     };
     match (

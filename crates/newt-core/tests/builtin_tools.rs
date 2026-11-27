@@ -202,7 +202,6 @@ async fn by_default_every_builtin_is_offered() {
             "grep",
             "end_turn",
             "remember",
-            "batch",
             "checkpoint",
             "load_skill",
             "add_task"

@@ -2,6 +2,10 @@ use serde::{Deserialize, Deserializer};
 
 use super::builtin::{BUILTINS, END_TURN};
 
+/// Built-ins newt no longer has. A list that names one still parses, so an
+/// agent's settings keep working; the name selects nothing.
+const RETIRED: [&str; 1] = ["batch"];
+
 const _: () = assert!(
     BUILTINS.len() <= 32,
     "BuiltinTools holds one bit per built-in"
@@ -37,6 +41,9 @@ impl BuiltinTools {
     pub fn only<S: AsRef<str>>(names: &[S]) -> Result<Self, String> {
         names.iter().try_fold(Self::NONE, |set, name| {
             let name = name.as_ref();
+            if RETIRED.contains(&name) {
+                return Ok(set);
+            }
             Self::bit(name).map(|bit| Self(set.0 | bit)).ok_or_else(|| {
                 format!(
                     "`{name}` is not a built-in tool; they are {}",
@@ -114,10 +121,20 @@ mod tests {
         assert_eq!(parsed(json!(false)), Ok(BuiltinTools::NONE));
         let some = parsed(json!(["read_file", "end_turn"])).unwrap_or(BuiltinTools::NONE);
         assert!(some.offers("read_file") && some.offers("end_turn"));
-        assert!(!some.offers("batch") && !some.offers("grep"));
+        assert!(!some.offers("remember") && !some.offers("grep"));
         assert!(
             some.offers("add_task"),
             "tools that are not built in are never filtered"
+        );
+    }
+
+    #[test]
+    fn a_retired_builtin_still_parses_and_selects_nothing() {
+        assert_eq!(parsed(json!(["batch"])), Ok(BuiltinTools::NONE));
+        let some = parsed(json!(["batch", "read_file"])).unwrap_or(BuiltinTools::NONE);
+        assert_eq!(
+            some,
+            parsed(json!(["read_file"])).unwrap_or(BuiltinTools::ALL)
         );
     }
 

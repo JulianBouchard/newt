@@ -2,7 +2,6 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{Retention, ToolDef, ToolOutput, parse};
-use crate::batch_tool::BATCH;
 use crate::checkpoint::CHECKPOINT;
 use crate::message::ToolCall;
 use crate::prompt::ToolSpec;
@@ -27,7 +26,7 @@ pub struct Builtin {
 
 /// Every tool newt itself offers, in the order the model sees them. A new
 /// built-in is one entry here, and its handler where the turn plans calls.
-pub const BUILTINS: [Builtin; 8] = [
+pub const BUILTINS: [Builtin; 7] = [
     Builtin {
         name: READ_FILE,
         define: Some(|_| {
@@ -108,10 +107,6 @@ pub const BUILTINS: [Builtin; 8] = [
                 Retention::Durable,
             )
         }),
-    },
-    Builtin {
-        name: BATCH,
-        define: Some(|_| crate::batch_tool::batch_tool()),
     },
     Builtin {
         name: CHECKPOINT,

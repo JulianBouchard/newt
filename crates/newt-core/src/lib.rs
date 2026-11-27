@@ -12,7 +12,6 @@
 //! are in newt-providers), and observability sinks in [`sink`].
 
 mod batch;
-pub mod batch_tool;
 pub mod checkpoint;
 pub mod commit;
 pub mod event;

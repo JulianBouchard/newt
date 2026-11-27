@@ -22,6 +22,22 @@ pub use builtin_set::BuiltinTools;
 pub use end_turn::{ENDS_TURN_NOTE, EndTurn};
 pub(crate) use workspace::{is_workspace_tool, run_workspace_tool};
 
+const MODEL_NAMESPACE: &str = "functions.";
+
+/// The tool a model meant: a name with the `functions.` namespace some models
+/// add resolves to the tool without it, when only that one exists.
+pub(crate) fn resolve_name(
+    name: &str,
+    retention: &std::collections::HashMap<String, Retention>,
+) -> String {
+    match name.strip_prefix(MODEL_NAMESPACE) {
+        Some(bare) if !retention.contains_key(name) && retention.contains_key(bare) => {
+            bare.to_owned()
+        }
+        _ => name.to_owned(),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Retention {

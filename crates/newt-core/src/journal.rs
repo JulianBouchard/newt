@@ -133,12 +133,8 @@ impl Replay {
     }
 
     /// Whether the call comes from a journaled model response, so it may have
-    /// run before a crash. A call inside `batch` has its batch call's id, a dot
-    /// and its index.
+    /// run before a crash.
     pub(crate) fn started(&self, call_id: &str) -> bool {
         self.started.contains(call_id)
-            || call_id
-                .rsplit_once('.')
-                .is_some_and(|(batch, _)| self.started.contains(batch))
     }
 }

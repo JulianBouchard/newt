@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
 use super::Batch;
-use crate::batch_tool::{BATCH, Expanded, fold};
 use crate::event::{Event, EventKind};
 use crate::journal::Replay;
 use crate::message::{ToolCall, ToolResult};
@@ -29,16 +28,14 @@ pub(super) fn ended_by_tool(
 }
 
 pub(super) fn finish_batch(
-    expanded: &Expanded,
+    tool_calls: &[ToolCall],
     outputs: Vec<(ToolOutput, u64)>,
     end: Option<EndTurn>,
     context: &TurnContext<'_>,
     sink: &dyn EventSink,
 ) -> Batch {
-    let tool_calls = expanded.calls.as_slice();
     let mut summaries = HashMap::new();
     let mut results = Vec::with_capacity(outputs.len());
-    let durations: Vec<u64> = outputs.iter().map(|(_, ms)| *ms).collect();
     let effects = tool_calls.iter().zip(&outputs).any(|(call, (output, _))| {
         !output.is_error
             && call.name != REMEMBER
@@ -77,30 +74,15 @@ pub(super) fn finish_batch(
         {
             summaries.insert(call.id.clone(), summary);
         }
-        results.push(Some(ToolResult {
+        results.push(ToolResult {
             call_id: call.id.clone(),
             content: output.content,
             is_error: output.is_error,
-        }));
-    }
-    let folded = fold(expanded, results, summaries, context.retention, &durations);
-    for result in &folded.results {
-        if let Some(inner) = folded.batch_ms.get(&result.call_id) {
-            sink.emit(Event::now(EventKind::ToolFinished {
-                session: context.ids.session.to_owned(),
-                turn: context.ids.turn.to_owned(),
-                call_id: result.call_id.clone(),
-                name: BATCH.to_owned(),
-                retention: Retention::Ephemeral,
-                is_error: result.is_error,
-                ms: *inner,
-            }));
-        }
+        });
     }
     Batch {
-        results: folded.results,
-        summaries: folded.summaries,
-        kept: folded.kept,
+        results,
+        summaries,
         end,
         checkpoint: None,
         effects,

@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use crate::checkpoint::{CHECKPOINT, Checkpoint};
 use crate::journal::Replay;
 use crate::message::ToolCall;
@@ -47,7 +45,6 @@ pub(super) struct Planned {
 
 pub(super) fn plan_calls(
     tool_calls: &[ToolCall],
-    preset: &HashMap<String, ToolOutput>,
     context: &TurnContext<'_>,
     replay: &Replay,
 ) -> Planned {
@@ -66,9 +63,6 @@ pub(super) fn plan_calls(
                     )),
                     0,
                 );
-            }
-            if let Some(output) = preset.get(&call.id) {
-                return Plan::Done(output.clone(), 0);
             }
             if let Some(output) = replay.output(&call.id) {
                 if call.name == LOAD_SKILL && !output.is_error {
