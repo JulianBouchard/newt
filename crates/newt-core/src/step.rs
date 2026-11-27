@@ -1,3 +1,7 @@
+//! One model step: its tool calls planned, run in lanes (the turn's own,
+//! capabilities', concurrent host calls, outward calls in order) and
+//! finished into results.
+
 use std::collections::HashMap;
 
 use futures_util::FutureExt;
@@ -19,11 +23,11 @@ mod plan;
 use calls::{call_context, record_output, timed_call, timed_capability};
 pub(crate) use early::start_early;
 use early::{take_early, take_early_capability};
-use finish::{after_step, ended_by_tool, finish_batch};
+use finish::{after_step, ended_by_tool, finish_step};
 use outward::run_outward;
 use plan::{END_TURN_BLOCKED, Plan, Planned, failure, plan_calls};
 
-pub(crate) struct Batch {
+pub(crate) struct StepOutcome {
     pub(crate) results: Vec<ToolResult>,
     pub(crate) summaries: HashMap<String, String>,
     pub(crate) end: Option<EndTurn>,
@@ -71,13 +75,13 @@ impl Lanes {
     }
 }
 
-pub(crate) async fn run_tools<M, H: ToolHost, S, J: Journal>(
+pub(crate) async fn run_step<M, H: ToolHost, S, J: Journal>(
     model_calls: &[ToolCall],
     context: &TurnContext<'_>,
     deps: &TurnDeps<'_, M, H, S, J>,
     replay: &Replay,
     early: &mut Early,
-) -> Batch {
+) -> StepOutcome {
     let resolved: Vec<ToolCall> = model_calls
         .iter()
         .map(|call| ToolCall {
@@ -147,25 +151,25 @@ pub(crate) async fn run_tools<M, H: ToolHost, S, J: Journal>(
             slot.unwrap_or_else(|| (failure("internal error: tool was never scheduled"), 0))
         })
         .collect();
-    let batch_failed = tool_calls
+    let step_failed = tool_calls
         .iter()
         .zip(&outputs)
         .any(|(call, (output, _))| output.is_error && call.name != END_TURN);
-    if batch_failed
+    if step_failed
         && end.take().is_some()
         && let Some(slot) = end_slot
         && let Some(entry) = outputs.get_mut(slot)
     {
         entry.0 = failure(END_TURN_BLOCKED);
     }
-    if end.is_none() && !batch_failed && !context.ending.is_compaction() {
+    if end.is_none() && !step_failed && !context.ending.is_compaction() {
         end = ended_by_tool(tool_calls, &outputs, context);
     }
 
     after_step(tool_calls, &mut outputs, context, replay);
-    let mut batch = finish_batch(tool_calls, outputs, end, context, deps.sink);
-    batch.checkpoint = checkpoint;
-    batch
+    let mut outcome = finish_step(tool_calls, outputs, end, context, deps.sink);
+    outcome.checkpoint = checkpoint;
+    outcome
 }
 
 /// A `durable` call that no earlier attempt of this turn can have run. It runs

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use super::Batch;
+use super::StepOutcome;
 use crate::capability::StepResult;
 use crate::event::{Event, EventKind};
 use crate::journal::Replay;
@@ -10,7 +10,7 @@ use crate::tools::{EndTurn, Retention, ToolOutput};
 use crate::turn::TurnContext;
 
 /// The end of the turn when a successful call of a tool that ends it (its
-/// definition's `ends_turn`, or its result's override) is in a batch with no failures.
+/// definition's `ends_turn`, or its result's override) is in a step with no failures.
 pub(super) fn ended_by_tool(
     tool_calls: &[ToolCall],
     outputs: &[(ToolOutput, u64)],
@@ -28,13 +28,13 @@ pub(super) fn ended_by_tool(
         .map(|(call, _)| EndTurn::by_tool(&call.name))
 }
 
-pub(super) fn finish_batch(
+pub(super) fn finish_step(
     tool_calls: &[ToolCall],
     outputs: Vec<(ToolOutput, u64)>,
     end: Option<EndTurn>,
     context: &TurnContext<'_>,
     sink: &dyn EventSink,
-) -> Batch {
+) -> StepOutcome {
     let mut summaries = HashMap::new();
     let mut results = Vec::with_capacity(outputs.len());
     let effects = tool_calls.iter().zip(&outputs).any(|(call, (output, _))| {
@@ -81,7 +81,7 @@ pub(super) fn finish_batch(
             is_error: output.is_error,
         });
     }
-    Batch {
+    StepOutcome {
         results,
         summaries,
         end,

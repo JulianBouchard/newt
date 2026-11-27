@@ -13,7 +13,6 @@
 //! [`Model`](provider::Model) trait a turn calls in [`provider`] (its clients
 //! are in newt-providers), and observability sinks in [`sink`].
 
-mod batch;
 pub mod capability;
 pub mod checkpoint;
 pub mod commit;
@@ -25,6 +24,7 @@ pub mod prompt;
 pub mod provider;
 pub mod sink;
 pub mod steering;
+mod step;
 pub mod tools;
 pub mod trace;
 pub mod turn;

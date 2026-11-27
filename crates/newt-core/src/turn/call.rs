@@ -13,7 +13,7 @@ use crate::steering::Steering;
 use crate::tools::ToolHost;
 
 pub(super) enum CallResult {
-    Response(Box<ModelResponse>, crate::batch::Early),
+    Response(Box<ModelResponse>, crate::step::Early),
     Interrupted,
 }
 
@@ -41,7 +41,7 @@ pub(super) async fn next_response<M: Model, H: ToolHost, S: Steering, J: Journal
     context: &TurnContext<'_>,
     replay: &mut Replay,
     traced: usize,
-) -> Result<Option<(ModelResponse, crate::batch::Early)>, TurnError> {
+) -> Result<Option<(ModelResponse, crate::step::Early)>, TurnError> {
     if let Some((message, usage, stop)) = replay.take_response() {
         deps.sink.emit(Event::now(EventKind::ModelCallReplayed {
             session: context.ids.session.to_owned(),
@@ -57,7 +57,7 @@ pub(super) async fn next_response<M: Model, H: ToolHost, S: Steering, J: Journal
                 response_id: None,
                 request_ids: BTreeMap::new(),
             },
-            crate::batch::Early::new(),
+            crate::step::Early::new(),
         )));
     }
     match call_model(deps, request, call, context, traced).await? {
@@ -134,7 +134,7 @@ pub(super) async fn call_model<M: Model, H: ToolHost, S: Steering, J: Journal>(
         }
     };
     let mut running = futures_util::stream::FuturesUnordered::new();
-    let mut early = crate::batch::Early::new();
+    let mut early = crate::step::Early::new();
     let result = {
         let stream = deps.model.stream(request, deps.cancel, &mut on_event);
         tokio::pin!(stream);
@@ -145,7 +145,7 @@ pub(super) async fn call_model<M: Model, H: ToolHost, S: Steering, J: Journal>(
             tokio::select! {
                 result = &mut stream => break result,
                 Some(ready_call) = ready.recv() => {
-                    if let Some(started) = crate::batch::start_early(ready_call, context, deps) {
+                    if let Some(started) = crate::step::start_early(ready_call, context, deps) {
                         running.push(started);
                     }
                 }

@@ -118,14 +118,14 @@ pub(super) fn plan_calls(
 
 fn plan_checkpoint(
     call: &ToolCall,
-    calls_in_batch: usize,
+    calls_in_step: usize,
     context: &TurnContext<'_>,
     accepted: &mut Option<Checkpoint>,
 ) -> ToolOutput {
     let Some(compaction) = context.ending.compaction() else {
         return failure(CHECKPOINT_OUTSIDE);
     };
-    if calls_in_batch != 1 {
+    if calls_in_step != 1 {
         return failure(CHECKPOINT_ALONE);
     }
     match Checkpoint::accept(

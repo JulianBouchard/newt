@@ -125,15 +125,15 @@ pub(super) async fn drive<M: Model, H: ToolHost, S: Steering, J: Journal>(
             continue;
         }
 
-        let batch =
-            crate::batch::run_tools(&tool_calls, context, deps, &state.replay, &mut early).await;
-        state.summaries.extend(batch.summaries);
-        state.effects |= batch.effects;
+        let step =
+            crate::step::run_step(&tool_calls, context, deps, &state.replay, &mut early).await;
+        state.summaries.extend(step.summaries);
+        state.effects |= step.effects;
         state.scratch.push(Message {
             role: Role::User,
-            parts: batch.results.into_iter().map(Part::ToolResult).collect(),
+            parts: step.results.into_iter().map(Part::ToolResult).collect(),
         });
-        if let Some(checkpoint) = batch.checkpoint {
+        if let Some(checkpoint) = step.checkpoint {
             return Ok(Finish {
                 end: EndTurn {
                     recorded: Vec::new(),
@@ -143,7 +143,7 @@ pub(super) async fn drive<M: Model, H: ToolHost, S: Steering, J: Journal>(
                 checkpoint: Some(checkpoint),
             });
         }
-        if let Some(end) = batch.end {
+        if let Some(end) = step.end {
             return Ok(Finish {
                 end,
                 reply: text.or(unended_text),

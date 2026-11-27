@@ -49,7 +49,7 @@ pub struct ToolDef {
     pub retention: Retention,
     /// What capabilities need to know about the tool.
     pub extensions: Extensions,
-    /// A successful call ends the turn once every call of its batch succeeds.
+    /// A successful call ends the turn once every call of its step succeeds.
     pub ends_turn: bool,
     /// A call repeated with the same idempotency key takes effect once, so a
     /// `durable` call interrupted by a crash is run again instead of reported.
