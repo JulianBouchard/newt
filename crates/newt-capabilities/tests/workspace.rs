@@ -11,8 +11,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use newt_capabilities::memory::Memory;
+use newt_capabilities::workspace::changes::declare_invalidations;
 use newt_capabilities::workspace::{
-    Listed, Listing, ListingFuture, Page, PageFuture, PageKey, PageSource, Pages, Workspace,
+    Listed, Listing, ListingFuture, Page, PageChanges, PageFuture, PageKey, PageSource, Pages,
+    Workspace,
 };
 use newt_core::journal::{JournalEntry, NoJournal};
 use newt_core::message::{Message, Part, Role, ToolCall};
@@ -348,7 +350,11 @@ impl ToolHost for WritingHost {
         let mut output = ToolOutput::ok("{\"saved\":true}");
         output.summary = Some(format!("Saved: {text}"));
         if self.return_pages {
-            output.pages = vec![self.backing.page("profile.md")];
+            PageChanges {
+                pages: vec![self.backing.page("profile.md")],
+                ..PageChanges::default()
+            }
+            .put(&mut output);
         }
         std::future::ready(output)
     }
@@ -397,7 +403,7 @@ async fn write_then_read_with(
         },
         Retention::Durable,
     );
-    save.invalidates = vec![key(&["customer"])];
+    declare_invalidations(&mut save, &[key(&["customer"])]);
     let host = WritingHost {
         backing: Arc::clone(&backing),
         return_pages,
@@ -513,12 +519,16 @@ async fn a_cancelled_refetch_releases_the_page_for_the_next_read() {
 #[tokio::test]
 async fn a_replayed_write_never_restores_its_old_page_data() {
     let mut stale = ToolOutput::ok("{\"saved\":true}");
-    stale.pages = vec![Page {
-        key: key(&["customer", "profile"]),
-        path: "profile.md".into(),
-        version: "0".into(),
-        content: "written before the crash".into(),
-    }];
+    PageChanges {
+        pages: vec![Page {
+            key: key(&["customer", "profile"]),
+            path: "profile.md".into(),
+            version: "0".into(),
+            content: "written before the crash".into(),
+        }],
+        ..PageChanges::default()
+    }
+    .put(&mut stale);
     let replay = vec![JournalEntry::ToolOutput {
         call_id: "w1".into(),
         output: stale,

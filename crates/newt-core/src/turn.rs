@@ -5,11 +5,10 @@ use crate::commit::{CommitRules, HistoryPolicy, committed_messages};
 use crate::event::{Event, EventKind, FailureReason};
 use crate::journal::Journal;
 use crate::message::Message;
-use crate::page::PageKey;
 use crate::prompt::{LayerFingerprint, Prompt, ToolSpec};
 use crate::provider::Model;
 use crate::steering::Steering;
-use crate::tools::{Retention, ToolHost};
+use crate::tools::{Extensions, Retention, ToolHost};
 
 mod call;
 mod coalesce;
@@ -47,7 +46,7 @@ pub(crate) struct TurnContext<'a> {
     history: &'a [Message],
     specs: &'a [ToolSpec],
     pub(crate) retention: &'a HashMap<String, Retention>,
-    pub(crate) invalidates: &'a HashMap<String, Vec<PageKey>>,
+    pub(crate) tool_extensions: &'a HashMap<String, Extensions>,
     pub(crate) ends_turn: &'a HashSet<String>,
     pub(crate) idempotent: &'a HashSet<String>,
     pub(crate) ending: Ending<'a>,
@@ -98,7 +97,7 @@ pub async fn run_turn<M: Model, H: ToolHost, S: Steering, J: Journal>(
         history: input.history,
         specs: &tools.specs,
         retention: &tools.retention,
-        invalidates: &tools.invalidates,
+        tool_extensions: &tools.extensions,
         ends_turn: &tools.ends_turn,
         idempotent: &tools.idempotent,
         ending,

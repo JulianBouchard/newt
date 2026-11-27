@@ -77,11 +77,13 @@ or `durable`, never `outward`: sends belong to MCP servers, which get idempotenc
 
 - The turn loop, the journal, history policies, steering and events.
 - `end_turn` and `checkpoint`, because they are how a turn ends.
-- The vocabulary tool results carry across the protocol: `ToolOutput` keeps
-  `invalidate`, `pages` and `prefetch`, `ToolDef` keeps `invalidates`, and
-  `CallContext` keeps `skills_loaded` and `pages_read`, with `PageKey`, `Page` and
-  `PageRead` as plain data. The engine never acts on them. The journal keeps the same
-  shape, so no stored turn changes.
+- `Extensions`, a JSON map on `ToolDef`, `ToolOutput` and `CallContext` that the
+  engine carries, journals with a result and never reads. Each capability owns its
+  keys and gives typed helpers for them: `PageChanges` for a result's `invalidate`,
+  `pages` and `prefetch`, `declare_invalidations` for a tool, `newt/pages_read` and
+  `newt/skills_loaded` for a call. A result's keys are the ones its journaled form
+  always had, so no stored turn changes. The server copies a call's extensions into
+  the MCP `_meta` it sends.
 - `BuiltinTools`, the `builtin_tools` setting. It filters tools by name, whoever
   defines them; a name it does not list is always offered, so a new capability needs
   no change here.

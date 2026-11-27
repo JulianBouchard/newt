@@ -95,10 +95,12 @@ pub(crate) fn clean_output(mut output: ToolOutput) -> ToolOutput {
     if let Some(summary) = &mut output.summary {
         clean(summary);
     }
-    for page in &mut output.pages {
-        clean(&mut page.path);
-        clean(&mut page.version);
-        clean(&mut page.content);
+    if !output.extensions.is_empty() {
+        let mut extensions = Value::Object(std::mem::take(&mut output.extensions));
+        clean_value(&mut extensions);
+        if let Value::Object(cleaned) = extensions {
+            output.extensions = cleaned;
+        }
     }
     output
 }

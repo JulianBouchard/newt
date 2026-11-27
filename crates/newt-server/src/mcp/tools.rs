@@ -93,7 +93,8 @@ pub(super) fn tool_def(
         },
         retention,
     );
-    def.invalidates = invalidates.into_iter().map(|key| owner.key(key)).collect();
+    let scoped: Vec<PageKey> = invalidates.into_iter().map(|key| owner.key(key)).collect();
+    newt_capabilities::workspace::changes::declare_invalidations(&mut def, &scoped);
     def.ends_turn = ends_turn;
     def.idempotent = idempotent;
     Ok(def)

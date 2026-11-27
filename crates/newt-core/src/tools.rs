@@ -3,8 +3,11 @@ use std::future::Future;
 use serde::{Deserialize, Serialize};
 
 use crate::message::ToolCall;
-use crate::page::{Page, PageKey};
 use crate::prompt::ToolSpec;
+
+/// Data a capability attaches to a tool, a result or a call, by key. The
+/// turn carries it, journals it with a result, and never reads it.
+pub type Extensions = serde_json::Map<String, serde_json::Value>;
 
 mod builtin;
 mod builtin_set;
@@ -44,7 +47,8 @@ pub enum Retention {
 pub struct ToolDef {
     pub spec: ToolSpec,
     pub retention: Retention,
-    pub invalidates: Vec<PageKey>,
+    /// What capabilities need to know about the tool.
+    pub extensions: Extensions,
     /// A successful call ends the turn once every call of its batch succeeds.
     pub ends_turn: bool,
     /// A call repeated with the same idempotency key takes effect once, so a
@@ -57,7 +61,7 @@ impl ToolDef {
         Self {
             spec,
             retention,
-            invalidates: Vec::new(),
+            extensions: Extensions::new(),
             ends_turn: false,
             idempotent: false,
         }
@@ -69,16 +73,12 @@ pub struct ToolOutput {
     pub content: String,
     pub is_error: bool,
     pub summary: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub invalidate: Vec<PageKey>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub pages: Vec<Page>,
-    /// Keys of pages the result links to, read ahead for the model.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub prefetch: Vec<PageKey>,
     /// Overrides the tool's [`ToolDef::ends_turn`] for this one call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ends_turn: Option<bool>,
+    /// What the result tells capabilities, such as the pages it changed.
+    #[serde(flatten)]
+    pub extensions: Extensions,
 }
 
 impl ToolOutput {
@@ -96,12 +96,6 @@ impl ToolOutput {
             ..Self::default()
         }
     }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub struct PageRead {
-    pub path: String,
-    pub version: String,
 }
 
 /// Where a running call reports progress, in the words of the tool's
@@ -126,9 +120,9 @@ impl Eq for Progress {}
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct CallContext {
     pub idempotency_key: String,
-    pub skills_loaded: Vec<String>,
-    pub pages_read: Vec<PageRead>,
     pub traceparent: Option<String>,
+    /// What capabilities tell the call, such as the skills the turn loaded.
+    pub extensions: Extensions,
     #[serde(skip)]
     pub progress: Option<Progress>,
 }

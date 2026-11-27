@@ -135,7 +135,7 @@ impl Backend for WorldBackend {
                     Tool::Send => Retention::Outward,
                     Tool::Write { .. } => Retention::Durable,
                 },
-                invalidates: Vec::new(),
+                extensions: newt_core::tools::Extensions::new(),
                 ends_turn: false,
                 idempotent: self.0.tool.dedupes(),
             }],

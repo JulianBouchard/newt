@@ -5,8 +5,9 @@ use std::future::Future;
 use std::sync::Mutex;
 
 use newt_capabilities::memory::Memory;
-use newt_capabilities::skills::{Skill, SkillSource, Skills};
-use newt_capabilities::workspace::{Pages, Workspace};
+use newt_capabilities::skills::{Skill, SkillSource, Skills, skills_loaded};
+use newt_capabilities::workspace::changes::pages_read;
+use newt_capabilities::workspace::{PageRead, Pages, Workspace};
 use newt_core::journal::NoJournal;
 use newt_core::message::{Message, Part, Role, ToolCall};
 use newt_core::prompt::{Lane, ModelRequest, ToolSpec};
@@ -15,7 +16,7 @@ use newt_core::provider::{
 };
 use newt_core::sink::NoSink;
 use newt_core::steering::NoSteering;
-use newt_core::tools::{CallContext, PageRead, Retention, ToolDef, ToolHost, ToolOutput};
+use newt_core::tools::{CallContext, Retention, ToolDef, ToolHost, ToolOutput};
 use newt_core::turn::{TurnDeps, TurnInput, TurnOutcome, TurnSettings, run_turn};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -216,9 +217,9 @@ async fn tools_see_which_skills_were_loaded_and_which_pages_were_read() {
     let committed = format!("{:?}", outcome.unwrap().committed);
     let seen = host.0.lock().unwrap().clone();
     assert_eq!(seen.len(), 1);
-    assert_eq!(seen[0].skills_loaded, vec!["writing"]);
+    assert_eq!(skills_loaded(&seen[0]), vec!["writing"]);
     assert_eq!(
-        seen[0].pages_read,
+        pages_read(&seen[0]),
         vec![PageRead {
             path: "profile.md".into(),
             version: "0".into(),
@@ -289,7 +290,10 @@ async fn a_served_skill_and_its_files_load_through_the_host() {
         *host.1.lock().unwrap(),
         vec!["app/refunds SKILL.md", "app/refunds references/policy.md"]
     );
-    assert_eq!(host.0.lock().unwrap()[0].skills_loaded, vec!["app/refunds"]);
+    assert_eq!(
+        skills_loaded(&host.0.lock().unwrap()[0]),
+        vec!["app/refunds"]
+    );
     let mut errors = model.errors.lock().unwrap().clone();
     errors.dedup();
     assert_eq!(

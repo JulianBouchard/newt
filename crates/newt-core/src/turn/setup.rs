@@ -5,9 +5,8 @@ use crate::capability::Capability;
 use crate::checkpoint::CHECKPOINT;
 use crate::event::{Event, EventKind};
 use crate::message::Message;
-use crate::page::PageKey;
 use crate::prompt::ToolSpec;
-use crate::tools::{BuiltinTools, ENDS_TURN_NOTE, Retention, ToolDef, builtin_tools};
+use crate::tools::{BuiltinTools, ENDS_TURN_NOTE, Extensions, Retention, ToolDef, builtin_tools};
 
 pub(super) fn turn_started(
     input: &TurnInput<'_>,
@@ -67,7 +66,7 @@ pub(super) fn initial_scratch(
 pub(super) struct ToolTable<'a> {
     pub(super) specs: Vec<ToolSpec>,
     pub(super) retention: HashMap<String, Retention>,
-    pub(super) invalidates: HashMap<String, Vec<PageKey>>,
+    pub(super) extensions: HashMap<String, Extensions>,
     pub(super) ends_turn: HashSet<String>,
     pub(super) idempotent: HashSet<String>,
     pub(super) capabilities: Vec<&'a dyn Capability>,
@@ -111,7 +110,7 @@ pub(super) fn tool_table<'a>(
         .chain(external_tools.iter().cloned())
         .collect();
     let mut retention = HashMap::new();
-    let mut invalidates = HashMap::new();
+    let mut extensions = HashMap::new();
     let mut ends_turn = HashSet::new();
     let mut idempotent = HashSet::new();
     for tool in &tools {
@@ -121,8 +120,8 @@ pub(super) fn tool_table<'a>(
         {
             return Err(TurnError::DuplicateTool(tool.spec.name.clone()));
         }
-        if !tool.invalidates.is_empty() {
-            invalidates.insert(tool.spec.name.clone(), tool.invalidates.clone());
+        if !tool.extensions.is_empty() {
+            extensions.insert(tool.spec.name.clone(), tool.extensions.clone());
         }
         if tool.ends_turn {
             ends_turn.insert(tool.spec.name.clone());
@@ -144,7 +143,7 @@ pub(super) fn tool_table<'a>(
     Ok(ToolTable {
         specs,
         retention,
-        invalidates,
+        extensions,
         ends_turn,
         idempotent,
         capabilities: offered,

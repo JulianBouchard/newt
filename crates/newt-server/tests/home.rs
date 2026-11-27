@@ -737,7 +737,13 @@ async fn a_plain_server_gets_no_session_data_and_its_newt_fields_are_ignored() {
         .await;
     assert_eq!(output.content, "done");
     assert_eq!(output.summary, None);
-    assert_eq!(output.pages.len(), 0, "a plain server cannot write pages");
+    assert_eq!(
+        newt_capabilities::workspace::PageChanges::of(&output)
+            .pages
+            .len(),
+        0,
+        "a plain server cannot write pages"
+    );
     let seen = plain.seen_meta.lock().unwrap().clone();
     let (what, meta) = seen
         .iter()
@@ -1085,8 +1091,9 @@ async fn a_page_a_tool_result_links_to_is_read_ahead_from_its_servers_listing() 
         .call(&call("partner__search_orders"), &context())
         .await;
     assert_eq!(output.content, "done\n[resource]");
-    assert_eq!(output.prefetch.len(), 1);
-    prepared.workspace.prefetch(output.prefetch);
+    let prefetch = newt_capabilities::workspace::PageChanges::of(&output).prefetch;
+    assert_eq!(prefetch.len(), 1);
+    prepared.workspace.prefetch(prefetch);
     let reads = || {
         plain
             .seen_meta

@@ -90,8 +90,7 @@ pub(super) fn finish_batch(
     }
 }
 
-/// Shows each capability the step's results, a tool's declared invalidations
-/// added to each of its successful results.
+/// Shows each capability the step's results.
 pub(super) fn after_step(
     tool_calls: &[ToolCall],
     outputs: &mut [(ToolOutput, u64)],
@@ -104,17 +103,11 @@ pub(super) fn after_step(
     let mut step: Vec<StepResult<'_>> = tool_calls
         .iter()
         .zip(outputs.iter_mut())
-        .map(|(call, (output, _))| {
-            if !output.is_error
-                && let Some(declared) = context.invalidates.get(&call.name)
-            {
-                output.invalidate.extend(declared.iter().cloned());
-            }
-            StepResult {
-                call,
-                output,
-                replayed: replay.output(&call.id).is_some(),
-            }
+        .map(|(call, (output, _))| StepResult {
+            call,
+            output,
+            tool: context.tool_extensions.get(&call.name),
+            replayed: replay.output(&call.id).is_some(),
         })
         .collect();
     for capability in context.capabilities {

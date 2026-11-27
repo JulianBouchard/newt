@@ -61,7 +61,7 @@ impl Capability for Tally {
     }
 
     fn call_context(&self, context: &mut CallContext) {
-        context.skills_loaded.push("tally".into());
+        context.extensions.insert("tally".into(), json!(3));
     }
 
     fn after_step(&self, step: &mut [StepResult<'_>]) {
@@ -252,7 +252,7 @@ async fn a_capability_brings_its_tools_prompt_text_opening_and_hooks() {
     assert_eq!(*tally.ran.lock().unwrap(), ["c1"]);
     assert_eq!(*tally.stepped.lock().unwrap(), [vec!["tally", "lookup"]]);
     assert_eq!(result_text(&requests[1].2, "c2"), "found (tallied)");
-    assert_eq!(host.0.lock().unwrap()[0].skills_loaded, ["tally"]);
+    assert_eq!(host.0.lock().unwrap()[0].extensions["tally"], json!(3));
     assert!(
         outcome
             .committed

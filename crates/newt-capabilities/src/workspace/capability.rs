@@ -6,6 +6,7 @@ use newt_core::message::ToolCall;
 use newt_core::tools::{CallContext, ToolDef, ToolOutput};
 
 use super::Workspace;
+use super::changes::{PageChanges, declared_invalidations, tell_pages_read};
 use super::tools::{run_workspace_tool, workspace_tools};
 
 /// The workspace as a turn uses it: `read_file`, `glob` and `grep`, the
@@ -64,12 +65,13 @@ impl Capability for Pages {
     }
 
     fn call_context(&self, context: &mut CallContext) {
-        context.pages_read = self.workspace.pages_read();
+        tell_pages_read(context, &self.workspace.pages_read());
     }
 
     /// Applies what successful results say about pages: links to read
-    /// ahead, invalidations and new pages, noting the changed pages in the
-    /// result the model sees. A replayed result only invalidates.
+    /// ahead, invalidations (the tool's declared ones too) and new pages,
+    /// noting the changed pages in the result the model sees. A replayed
+    /// result only invalidates.
     fn after_step(&self, step: &mut [StepResult<'_>]) {
         let workspace = &self.workspace;
         let mut changed = false;
@@ -78,13 +80,16 @@ impl Capability for Pages {
             if output.is_error {
                 continue;
             }
-            let prefetch = std::mem::take(&mut output.prefetch);
+            let PageChanges {
+                mut invalidate,
+                pages,
+                prefetch,
+            } = PageChanges::take(output);
             if !result.replayed {
                 workspace.prefetch(prefetch);
             }
-            let prefixes = std::mem::take(&mut output.invalidate);
-            let mut touched = workspace.invalidate(&prefixes);
-            let pages = std::mem::take(&mut output.pages);
+            invalidate.extend(result.tool.map(declared_invalidations).unwrap_or_default());
+            let mut touched = workspace.invalidate(&invalidate);
             if !result.replayed {
                 touched.extend(workspace.put(pages));
             }

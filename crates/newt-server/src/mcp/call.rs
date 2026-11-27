@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 
 use futures_util::{FutureExt, StreamExt};
 use newt_capabilities::skills::{Skill, SkillSource};
-use newt_capabilities::workspace::{Page, PageKey};
+use newt_capabilities::workspace::{Page, PageChanges, PageKey};
 use newt_core::message::ToolCall;
 use newt_core::tools::{CallContext, Progress, ToolHost, ToolOutput};
 use rmcp::model::{
@@ -123,14 +123,12 @@ impl McpHost {
         }
         if remote.speaks_newt {
             meta.insert(META_SESSION.to_owned(), Value::from(self.session.as_str()));
-            meta.insert(
-                META_SKILLS_LOADED.to_owned(),
-                serde_json::json!(context.skills_loaded),
-            );
-            meta.insert(
-                META_PAGES_READ.to_owned(),
-                serde_json::json!(context.pages_read),
-            );
+            for always in [META_SKILLS_LOADED, META_PAGES_READ] {
+                meta.insert(always.to_owned(), serde_json::json!([]));
+            }
+            for (key, value) in &context.extensions {
+                meta.insert(key.clone(), value.clone());
+            }
             let turn_state = self.turn_state.get();
             if !turn_state.is_null() {
                 meta.insert(META_TURN_STATE.to_owned(), turn_state);
@@ -277,12 +275,17 @@ fn plain_output(result: CallToolResult, owner: &Owner) -> ToolOutput {
     {
         content.push(structured.to_string());
     }
-    ToolOutput {
+    let mut output = ToolOutput {
         content: content.join("\n"),
         is_error: result.is_error == Some(true),
-        prefetch,
         ..ToolOutput::default()
+    };
+    PageChanges {
+        prefetch,
+        ..PageChanges::default()
     }
+    .put(&mut output);
+    output
 }
 
 /// A newt-speaking server's result, with its workspace fields scoped to the
@@ -317,12 +320,16 @@ pub(super) fn tool_output(result: CallToolResult, owner: &Owner) -> ToolOutput {
         (Ok(summary), Ok(invalidate), Ok(pages), Ok(ends_turn)) => {
             output.summary = summary;
             output.ends_turn = ends_turn;
-            output.invalidate = invalidate
-                .unwrap_or_default()
-                .into_iter()
-                .map(|key| owner.key(key))
-                .collect();
-            output.pages = pages.unwrap_or_default();
+            PageChanges {
+                invalidate: invalidate
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|key| owner.key(key))
+                    .collect(),
+                pages: pages.unwrap_or_default(),
+                prefetch: Vec::new(),
+            }
+            .put(&mut output);
         }
         (summary, invalidate, pages, ends_turn) => {
             let problems: Vec<String> = [
@@ -335,7 +342,11 @@ pub(super) fn tool_output(result: CallToolResult, owner: &Owner) -> ToolOutput {
             .flatten()
             .collect();
             tracing::error!(problems = %problems.join("; "), "MCP result had invalid newt metadata");
-            output.invalidate = vec![owner.key(Vec::new())];
+            PageChanges {
+                invalidate: vec![owner.key(Vec::new())],
+                ..PageChanges::default()
+            }
+            .put(&mut output);
             output.content.push('\n');
             output.content.push_str(BAD_META);
         }

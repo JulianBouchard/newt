@@ -144,7 +144,7 @@ fn tools() -> Vec<ToolDef> {
             input_schema: json!({ "type": "object" }),
         },
         retention,
-        invalidates: Vec::new(),
+        extensions: newt_core::tools::Extensions::new(),
         ends_turn: false,
         idempotent: retention == Retention::Outward,
     };

@@ -177,7 +177,7 @@ proptest! {
                     prop_assert_eq!(def.retention, retention);
                     prop_assert_eq!(def.ends_turn, ends_turn);
                     let scoped: Vec<_> = invalidates.into_iter().map(|key| owner.key(key)).collect();
-                    prop_assert_eq!(def.invalidates, scoped);
+                    prop_assert_eq!(newt_capabilities::workspace::changes::declared_invalidations(&def.extensions), scoped);
                 }
                 (None, Err(message)) => prop_assert!(message.contains("newt/"), "{message}"),
                 (expected, result) => prop_assert!(false, "{meta:?}: expected {expected:?}, got {:?}", result.map(|def| (def.retention, def.ends_turn))),
@@ -185,7 +185,7 @@ proptest! {
         } else {
             let def = result.expect("a plain server's tool always loads");
             prop_assert_eq!(def.retention, Retention::Durable);
-            prop_assert!(def.invalidates.is_empty());
+            prop_assert!(def.extensions.is_empty());
             prop_assert!(!def.ends_turn);
         }
     }
@@ -247,6 +247,7 @@ proptest! {
         let mut result = CallToolResult::success(vec![ContentBlock::text("ok")]).with_meta(Some(fields));
         result.is_error = Some(is_error);
         let output = tool_output(result, &owner);
+        let changes = newt_capabilities::workspace::PageChanges::of(&output);
         prop_assert_eq!(output.is_error, is_error);
         prop_assert!(output.content.starts_with("ok"));
         match expected_result(&meta) {
@@ -255,10 +256,10 @@ proptest! {
                 prop_assert_eq!(output.summary.as_deref(), meta.get("newt/summary").and_then(Value::as_str));
                 prop_assert_eq!(output.ends_turn, meta.get("newt/ends_turn").and_then(Value::as_bool));
                 let scoped: Vec<_> = meta.get("newt/invalidate").and_then(page_key_list).unwrap_or_default().into_iter().map(|key| owner.key(key)).collect();
-                prop_assert_eq!(output.invalidate, scoped);
+                prop_assert_eq!(&changes.invalidate, &scoped);
                 let count = meta.get("newt/pages").and_then(Value::as_array).map_or(0, Vec::len);
-                prop_assert_eq!(output.pages.len(), count);
-                for page in &output.pages {
+                prop_assert_eq!(changes.pages.len(), count);
+                for page in &changes.pages {
                     prop_assert!(owner.may_own(&page.key));
                     prop_assert!(page.path.starts_with(&owner.path("")));
                 }
@@ -267,8 +268,8 @@ proptest! {
                 prop_assert!(output.content.contains("could not read"), "{:?}", meta);
                 prop_assert!(output.summary.is_none());
                 prop_assert!(output.ends_turn.is_none());
-                prop_assert!(output.pages.is_empty());
-                prop_assert_eq!(output.invalidate, vec![owner.key(Vec::new())]);
+                prop_assert!(changes.pages.is_empty());
+                prop_assert_eq!(&changes.invalidate, &vec![owner.key(Vec::new())]);
             }
         }
     }

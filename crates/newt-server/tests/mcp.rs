@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use newt_capabilities::memory::Memory;
 use newt_capabilities::workspace::{
-    Listed, Listing, ListingFuture, Page, PageFuture, PageKey, PageSource, Pages, Workspace,
+    Listed, Listing, ListingFuture, Page, PageChanges, PageFuture, PageKey, PageSource, Pages,
+    Workspace,
 };
 use newt_core::journal::NoJournal;
 use newt_core::message::{Message, Part, Role, ToolCall};
@@ -22,7 +23,7 @@ use newt_core::provider::{
 };
 use newt_core::sink::NoSink;
 use newt_core::steering::NoSteering;
-use newt_core::tools::{CallContext, PageRead, Retention, ToolHost};
+use newt_core::tools::{CallContext, Retention, ToolHost};
 use newt_core::turn::{TurnDeps, TurnInput, TurnSettings, run_turn};
 use newt_server::backend::{SessionState, TurnState};
 use newt_server::mcp::{CallLimits, McpAuth, McpServer, Toolset};
@@ -335,7 +336,10 @@ async fn tools_carry_their_retention_and_invalidations_from_meta() {
         .map(|tool| {
             (
                 tool.spec.name.as_str(),
-                (tool.retention, tool.invalidates.clone()),
+                (
+                    tool.retention,
+                    newt_capabilities::workspace::changes::declared_invalidations(&tool.extensions),
+                ),
             )
         })
         .collect();
@@ -430,12 +434,14 @@ async fn a_call_sends_the_session_and_idempotency_key_and_reads_result_meta() {
             &call("c1", "send_message", json!({ "text": "Hi Maria" })),
             &CallContext {
                 idempotency_key: "customer-7:t1:c1".into(),
-                skills_loaded: vec!["writing".into()],
-                pages_read: vec![PageRead {
-                    path: "profile.md".into(),
-                    version: "3".into(),
-                }],
                 traceparent: None,
+                extensions: serde_json::Map::from_iter([
+                    ("newt/skills_loaded".to_owned(), json!(["writing"])),
+                    (
+                        "newt/pages_read".to_owned(),
+                        json!([{ "path": "profile.md", "version": "3" }]),
+                    ),
+                ]),
                 progress: None,
             },
         )
@@ -444,7 +450,7 @@ async fn a_call_sends_the_session_and_idempotency_key_and_reads_result_meta() {
     assert_eq!(output.content, "sent");
     assert_eq!(output.summary.as_deref(), Some("Sent"));
     assert_eq!(
-        output.pages,
+        PageChanges::of(&output).pages,
         vec![Page {
             key: vec!["conversation".into()],
             path: "conversation.md".into(),
@@ -635,8 +641,9 @@ async fn invalid_result_metadata_is_loud_and_marks_every_page_stale() {
         .host("customer-7", TurnState::default(), SessionState::default())
         .call(&call("c1", "bad_meta", json!({})), &key("k1"))
         .await;
-    assert_eq!(output.pages, Vec::<Page>::new());
-    assert_eq!(output.invalidate, vec![Vec::<String>::new()]);
+    let changes = PageChanges::of(&output);
+    assert_eq!(changes.pages, Vec::<Page>::new());
+    assert_eq!(changes.invalidate, vec![Vec::<String>::new()]);
     assert!(
         output.content.contains("every page will be refetched"),
         "{}",

@@ -3,11 +3,11 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-pub use newt_core::page::{Page, PageKey};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
 mod capability;
+pub mod changes;
 mod listing;
 mod preload;
 mod refresh;
@@ -15,11 +15,22 @@ mod search;
 mod template;
 mod tools;
 pub use capability::Pages;
+pub use changes::{PageChanges, PageRead};
 pub use template::{capture, fill};
 
 pub use listing::Index;
 use refresh::Claimed;
 pub use search::{Grep, GrepMatch};
+
+pub type PageKey = Vec<String>;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Page {
+    pub key: PageKey,
+    pub path: String,
+    pub version: String,
+    pub content: String,
+}
 
 /// A page as its source lists it, before anyone reads it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -300,13 +311,13 @@ impl Workspace {
         }
     }
 
-    pub fn pages_read(&self) -> Vec<newt_core::tools::PageRead> {
+    pub fn pages_read(&self) -> Vec<PageRead> {
         let state = self.lock();
-        let mut read: Vec<newt_core::tools::PageRead> = state
+        let mut read: Vec<PageRead> = state
             .read
             .iter()
             .filter_map(|path| state.pages.get(path))
-            .map(|page| newt_core::tools::PageRead {
+            .map(|page| PageRead {
                 path: page.path.clone(),
                 version: page.version.clone(),
             })

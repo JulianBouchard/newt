@@ -5,13 +5,15 @@
 use futures_util::future::BoxFuture;
 
 use crate::message::ToolCall;
-use crate::tools::{CallContext, ToolDef, ToolOutput};
+use crate::tools::{CallContext, Extensions, ToolDef, ToolOutput};
 
 /// One result of a model step, as a capability sees it after the step ran.
 #[derive(Debug)]
 pub struct StepResult<'a> {
     pub call: &'a ToolCall,
     pub output: &'a mut ToolOutput,
+    /// The called tool's extensions, when it has any.
+    pub tool: Option<&'a Extensions>,
     /// The output came from the journal: the call ran before a crash.
     pub replayed: bool,
 }

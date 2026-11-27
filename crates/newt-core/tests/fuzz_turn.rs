@@ -79,7 +79,7 @@ fn external_tools() -> Vec<ToolDef> {
             input_schema: json!({ "type": "object" }),
         },
         retention,
-        invalidates: Vec::new(),
+        extensions: newt_core::tools::Extensions::new(),
         ends_turn,
         idempotent: retention == Retention::Outward,
     };

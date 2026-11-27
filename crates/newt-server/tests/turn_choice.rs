@@ -96,7 +96,7 @@ impl Backend for Provider {
                     input_schema: json!({ "type": "object" }),
                 },
                 retention: Retention::Outward,
-                invalidates: Vec::new(),
+                extensions: newt_core::tools::Extensions::new(),
                 ends_turn: false,
                 idempotent: true,
             }],

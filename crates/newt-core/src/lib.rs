@@ -21,7 +21,6 @@ pub mod event;
 pub mod journal;
 pub mod message;
 mod nul;
-pub mod page;
 pub mod prompt;
 pub mod provider;
 pub mod sink;

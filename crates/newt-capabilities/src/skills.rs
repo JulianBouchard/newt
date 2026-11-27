@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 pub const LOAD_SKILL: &str = "load_skill";
+/// The skills a call's turn has loaded, as every MCP call is told them.
+pub const SKILLS_LOADED: &str = "newt/skills_loaded";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -106,6 +108,15 @@ fn load(call: &ToolCall, skills: &[Skill]) -> ToolOutput {
     }
 }
 
+/// The skills a call's turn has loaded.
+pub fn skills_loaded(context: &CallContext) -> Vec<String> {
+    context
+        .extensions
+        .get(SKILLS_LOADED)
+        .and_then(|loaded| serde_json::from_value(loaded.clone()).ok())
+        .unwrap_or_default()
+}
+
 /// Where skills an MCP server serves are fetched from. The default serves
 /// none.
 pub trait SkillSource: Send + Sync {
@@ -197,7 +208,10 @@ impl Capability for Skills<'_> {
     }
 
     fn call_context(&self, context: &mut CallContext) {
-        context.skills_loaded = self.loaded().iter().cloned().collect();
+        let loaded: Vec<String> = self.loaded().iter().cloned().collect();
+        context
+            .extensions
+            .insert(SKILLS_LOADED.to_owned(), json!(loaded));
     }
 }
 
