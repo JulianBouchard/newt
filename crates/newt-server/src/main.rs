@@ -4,7 +4,6 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Context;
-use newt_core::sink::JsonlSink;
 use newt_otlp::{Hooks, OtlpConfig, OtlpSink};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
@@ -16,6 +15,7 @@ use newt_server::events::{Record, ServerEvent, ServerEventKind};
 use newt_server::failures::GiveUpAfter;
 use newt_server::home::{HomeBackend, HomeServer};
 use newt_server::http::{self, AppState};
+use newt_server::jsonl::JsonlSink;
 use newt_server::models::Routes;
 use newt_server::runner::{Runner, RunnerConfig};
 use newt_server::store::Store;

@@ -23,6 +23,5 @@ tracing = "0.1.44"
 
 [dev-dependencies]
 proptest = "1.12.0"
-tempfile = "3.27.0"
 tokio-util = "0.7.20"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "time"] }

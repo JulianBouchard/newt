@@ -23,5 +23,6 @@ tracing = "0.1.44"
 newt-capabilities = { path = "../newt-capabilities" }
 axum = "0.8.9"
 newt-providers = { version = "2.5.1", path = "../newt-providers" }
+newt-server = { path = "../newt-server", default-features = false }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "test-util"] }
 tokio-util = "0.7.20"

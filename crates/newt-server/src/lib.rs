@@ -24,6 +24,7 @@ pub mod home;
 pub mod http;
 pub mod journal;
 pub mod journal_store;
+pub mod jsonl;
 pub mod live;
 pub mod mcp;
 pub mod metrics;

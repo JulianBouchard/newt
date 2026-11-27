@@ -11,11 +11,12 @@ use std::sync::Arc;
 
 use newt_capabilities::memory::Memory;
 use newt_capabilities::workspace::{Pages, Workspace};
-use newt_core::sink::{EventSink, JsonlSink, MultiSink};
+use newt_core::sink::{EventSink, MultiSink};
 use newt_core::steering::NoSteering;
 use newt_core::tools::NoTools;
 use newt_core::turn::{TurnDeps, TurnInput, TurnSettings, run_turn};
 use newt_otlp::{Hooks, OtlpConfig, OtlpSink, Profile};
+use newt_server::jsonl::JsonlSink;
 use tokio_util::sync::CancellationToken;
 
 const SYSTEM: &str = "You are a concise personal assistant. Read the workspace before answering. \

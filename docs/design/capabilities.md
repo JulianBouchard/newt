@@ -87,6 +87,14 @@ or `durable`, never `outward`: sends belong to MCP servers, which get idempotenc
 - `BuiltinTools`, the `builtin_tools` setting. It filters tools by name, whoever
   defines them; a name it does not list is always offered, so a new capability needs
   no change here.
+- The trace and span ids a turn derives for each call's `traceparent`, so a tool call
+  carries its trace before any exporter has seen the turn.
+- NUL stripping of what tools and models return, so the history the model saw is the
+  history every store can keep.
+
+Core touches no disk, no network and no database: sinks that write (the server's JSONL
+log, newt-otlp's exporter), the provider clients (newt-providers) and every store live
+outside it.
 
 ## What moves to `newt-capabilities`
 
