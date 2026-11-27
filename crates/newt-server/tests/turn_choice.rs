@@ -9,13 +9,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use newt_capabilities::workspace::Workspace;
 use newt_core::message::{Message, Part, Role, ToolCall};
 use newt_core::prompt::{Effort, ModelRequest, ToolSpec};
 use newt_core::provider::{
     CallTiming, Model, ModelResponse, ProviderError, StopReason, StreamEvent, Usage,
 };
 use newt_core::tools::{CallContext, Retention, ToolDef, ToolHost, ToolOutput};
-use newt_core::workspace::Workspace;
 use newt_server::backend::{
     AgentSettings, Backend, BackendError, Prepared, SessionState, TurnChoice, TurnRequest,
     TurnState,
@@ -54,6 +54,8 @@ struct Provider {
 }
 
 struct Host(Provider);
+
+impl newt_capabilities::skills::SkillSource for Host {}
 
 impl ToolHost for Host {
     fn call(

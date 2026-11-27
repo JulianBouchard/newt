@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use newt_core::skills::Skill;
+use newt_capabilities::skills::Skill;
 use newt_core::tools::ToolDef;
 use rmcp::model::{ServerNotification, SubscriptionFilter};
 

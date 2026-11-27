@@ -100,7 +100,7 @@ mod tests {
     }
 
     #[test]
-    fn every_builtin_has_its_own_name_and_all_but_load_skill_define_a_tool() {
+    fn every_builtin_has_its_own_name_and_the_turn_defines_end_turn_and_checkpoint() {
         let names: Vec<&str> = BUILTINS.iter().map(|builtin| builtin.name).collect();
         let unique: std::collections::HashSet<&&str> = names.iter().collect();
         assert_eq!(unique.len(), names.len());
@@ -108,11 +108,7 @@ mod tests {
             .into_iter()
             .map(|tool| tool.spec.name)
             .collect();
-        let expected: Vec<&str> = names
-            .into_iter()
-            .filter(|name| *name != crate::skills::LOAD_SKILL)
-            .collect();
-        assert_eq!(defined, expected);
+        assert_eq!(defined, ["end_turn", "checkpoint"]);
     }
 
     #[test]

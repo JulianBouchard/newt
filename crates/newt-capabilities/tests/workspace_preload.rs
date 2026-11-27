@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use newt_core::workspace::{
+use newt_capabilities::workspace::{
     Listed, Listing, ListingFuture, Page, PageFuture, PageKey, PageSource, Workspace,
 };
 

@@ -29,7 +29,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use newt_core::workspace::PageKey;
+use newt_capabilities::workspace::PageKey;
 
 use crate::backend::{SessionState, TurnState};
 

@@ -8,6 +8,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::future::Future;
 use std::sync::Mutex;
 
+use newt_capabilities::memory::Memory;
+use newt_capabilities::workspace::{Pages, Workspace};
 use newt_core::event::{Event, EventKind};
 use newt_core::journal::NoJournal;
 use newt_core::message::{Message, Part, Role, ToolCall, ToolResult};
@@ -21,7 +23,6 @@ use newt_core::tools::{BuiltinTools, CallContext, Retention, ToolDef, ToolHost, 
 use newt_core::turn::{
     Compaction, TurnDeps, TurnError, TurnFailure, TurnInput, TurnOutcome, TurnSettings, run_turn,
 };
-use newt_core::workspace::Workspace;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
@@ -247,9 +248,11 @@ async fn run_with(
             external_tools: tools,
             history: &history,
             context,
-            skills: &[],
             events: vec![Message::user_text("Only remote roles please.")],
-            workspace: &workspace,
+            capabilities: &[
+                &Pages::new(workspace.clone(), std::time::Duration::from_secs(2)),
+                &Memory,
+            ],
             replay: Vec::new(),
         },
         &TurnSettings {
@@ -262,7 +265,6 @@ async fn run_with(
             recite,
             require_end_turn,
             builtin_tools: BuiltinTools::ALL,
-            page_index_wait: std::time::Duration::from_secs(2),
             lane: Lane::Interactive,
             reset: false,
             compaction: compaction.map(|open_commitments| Compaction {
@@ -738,9 +740,11 @@ async fn a_cancelled_turn_starts_no_outward_calls_and_reports_cancellation() {
             external_tools: &external_tools(),
             history: &[],
             context: None,
-            skills: &[],
             events: vec![Message::user_text("Stop.")],
-            workspace: &workspace,
+            capabilities: &[
+                &Pages::new(workspace.clone(), std::time::Duration::from_secs(2)),
+                &Memory,
+            ],
             replay: Vec::new(),
         },
         &TurnSettings {
@@ -753,7 +757,6 @@ async fn a_cancelled_turn_starts_no_outward_calls_and_reports_cancellation() {
             recite: true,
             require_end_turn: true,
             builtin_tools: BuiltinTools::ALL,
-            page_index_wait: std::time::Duration::from_secs(2),
             lane: Lane::Interactive,
             reset: false,
             compaction: None,

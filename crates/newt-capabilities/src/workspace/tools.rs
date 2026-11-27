@@ -1,8 +1,42 @@
+use newt_core::message::ToolCall;
+use newt_core::tools::{ToolDef, ToolOutput};
 use serde::Deserialize;
+use serde_json::json;
 
-use super::{ToolOutput, parse};
-use crate::message::ToolCall;
-use crate::workspace::Workspace;
+use super::Workspace;
+use crate::{ephemeral, parse};
+
+pub(super) fn workspace_tools() -> Vec<ToolDef> {
+    vec![
+        ephemeral(
+            "read_file",
+            "Read one or more workspace pages. Pages change between turns: read again rather than relying on an earlier read.",
+            json!({
+                "type": "object",
+                "properties": { "paths": { "type": "array", "items": { "type": "string" }, "minItems": 1 } },
+                "required": ["paths"],
+            }),
+        ),
+        ephemeral(
+            "glob",
+            "List workspace pages whose path matches a glob pattern, such as `*.md` or `roles/**`.",
+            json!({
+                "type": "object",
+                "properties": { "pattern": { "type": "string" } },
+                "required": ["pattern"],
+            }),
+        ),
+        ephemeral(
+            "grep",
+            "Search workspace pages line by line with a regular expression, optionally only in pages matching a glob.",
+            json!({
+                "type": "object",
+                "properties": { "pattern": { "type": "string" }, "glob": { "type": "string" } },
+                "required": ["pattern"],
+            }),
+        ),
+    ]
+}
 
 const GREP_LIMIT: usize = 200;
 
@@ -23,11 +57,12 @@ struct GrepArgs {
     glob: Option<String>,
 }
 
-pub(crate) fn is_workspace_tool(name: &str) -> bool {
+#[cfg(test)]
+fn is_workspace_tool(name: &str) -> bool {
     matches!(name, "read_file" | "glob" | "grep")
 }
 
-pub(crate) async fn run_workspace_tool(call: &ToolCall, workspace: &Workspace) -> ToolOutput {
+pub(super) async fn run_workspace_tool(call: &ToolCall, workspace: &Workspace) -> ToolOutput {
     let outcome = match call.name.as_str() {
         "read_file" => match parse::<ReadFileArgs>(call) {
             Ok(args) => read_file(workspace, &args.paths).await,
@@ -151,22 +186,22 @@ mod tests {
 
     struct HalfBroken;
 
-    impl crate::workspace::PageSource for HalfBroken {
-        fn list(&self) -> crate::workspace::ListingFuture<'_> {
-            Box::pin(std::future::ready(Ok(crate::workspace::Listing {
+    impl super::super::PageSource for HalfBroken {
+        fn list(&self) -> super::super::ListingFuture<'_> {
+            Box::pin(std::future::ready(Ok(super::super::Listing {
                 pages: ["good.md", "broken.md"]
-                    .map(|path| crate::workspace::Listed::new(vec![path.to_owned()], path))
+                    .map(|path| super::super::Listed::new(vec![path.to_owned()], path))
                     .to_vec(),
                 templates: Vec::new(),
             })))
         }
 
-        fn read(&self, keys: Vec<crate::workspace::PageKey>) -> crate::workspace::PageFuture<'_> {
+        fn read(&self, keys: Vec<super::super::PageKey>) -> super::super::PageFuture<'_> {
             Box::pin(std::future::ready(
                 if keys.iter().flatten().any(|key| key == "broken.md") {
                     Err("route timed out".to_owned())
                 } else {
-                    Ok(vec![crate::workspace::Page {
+                    Ok(vec![super::super::Page {
                         key: vec!["good.md".into()],
                         path: "good.md".into(),
                         version: "1".into(),

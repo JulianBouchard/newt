@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use futures_util::future::try_join_all;
-use newt_core::workspace::{Invalidator, Listed, Page, PageKey, Template};
+use newt_capabilities::workspace::{Invalidator, Listed, Page, PageKey, Template};
 use rmcp::model::{
     PaginatedRequestParams, ReadResourceRequestParams, RequestMetaObject, Resource,
     ResourceContents, ServerNotification, SubscriptionFilter, sha256_digest,

@@ -5,10 +5,10 @@ use std::future::Future;
 use std::sync::atomic::Ordering;
 
 use futures_util::{FutureExt, StreamExt};
+use newt_capabilities::skills::{Skill, SkillSource};
+use newt_capabilities::workspace::{Page, PageKey};
 use newt_core::message::ToolCall;
-use newt_core::skills::Skill;
 use newt_core::tools::{CallContext, Progress, ToolHost, ToolOutput};
-use newt_core::workspace::{Page, PageKey};
 use rmcp::model::{
     CallToolRequest, CallToolRequestParams, CallToolResult, CancelledNotification,
     CancelledNotificationParam, ClientRequest, ContentBlock, CustomRequest, CustomResult,
@@ -248,13 +248,15 @@ impl ToolHost for McpHost {
     ) -> impl Future<Output = ToolOutput> + Send {
         self.run(call, context)
     }
+}
 
-    fn load_skill(
-        &self,
-        skill: &Skill,
-        file: Option<&str>,
-    ) -> impl Future<Output = ToolOutput> + Send {
-        self.load_served(skill, file)
+impl SkillSource for McpHost {
+    fn load<'a>(
+        &'a self,
+        skill: &'a Skill,
+        file: Option<&'a str>,
+    ) -> futures_util::future::BoxFuture<'a, ToolOutput> {
+        Box::pin(self.load_served(skill, file))
     }
 }
 

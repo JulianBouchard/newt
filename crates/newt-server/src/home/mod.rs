@@ -13,7 +13,7 @@ use turn_context::{Loaded, TurnCall, TurnContext};
 
 use crate::backend::{Backend, BackendError, Prepared, SessionState, TurnRequest, TurnState};
 use crate::mcp::{HomeConnection, McpAuth, McpHost, McpServer, NEWT_EXTENSION, STDIO_SCHEME};
-use newt_core::workspace::Workspace;
+use newt_capabilities::workspace::Workspace;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;

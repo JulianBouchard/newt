@@ -5,13 +5,13 @@ use std::future::Future;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use newt_capabilities::workspace::Workspace;
 use newt_core::message::{Message, Part, Role, ToolCall};
 use newt_core::prompt::ModelRequest;
 use newt_core::provider::{
     CallTiming, Model, ModelResponse, ProviderError, StopReason, StreamEvent, Usage,
 };
 use newt_core::tools::NoTools;
-use newt_core::workspace::Workspace;
 use newt_server::backend::{
     AgentSettings, Backend, BackendError, Prepared, SessionState, TurnRequest, TurnState,
 };

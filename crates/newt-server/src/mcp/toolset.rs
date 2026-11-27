@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::join_all;
-use newt_core::skills::Skill;
+use newt_capabilities::skills::Skill;
 use newt_core::tools::ToolDef;
 
 use super::connection::HomeConnection;

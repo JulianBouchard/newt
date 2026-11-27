@@ -8,12 +8,12 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use newt_capabilities::workspace::Workspace;
 use newt_core::message::{Message, Part, Role, ToolCall};
 use newt_core::prompt::ModelRequest;
 use newt_core::provider::{
     CallTiming, Model, ModelResponse, ProviderError, StopReason, StreamEvent, Usage,
 };
-use newt_core::workspace::Workspace;
 use newt_server::backend::StaticBackend;
 use newt_server::http::{AppState, router};
 use newt_server::live::spawn_listener;

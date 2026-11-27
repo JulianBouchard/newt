@@ -1,14 +1,13 @@
 use tokio_util::sync::CancellationToken;
 
+use crate::capability::Capability;
 use crate::checkpoint::Checkpoint;
 use crate::journal::JournalEntry;
 use crate::message::Message;
 use crate::prompt::{Effort, Lane};
 use crate::provider::{CallTiming, ProviderError, StopReason, Usage};
 use crate::sink::EventSink;
-use crate::skills::Skill;
 use crate::tools::{EndTurn, ToolDef};
-use crate::workspace::Workspace;
 
 #[derive(Debug)]
 pub struct TurnInput<'a> {
@@ -19,9 +18,10 @@ pub struct TurnInput<'a> {
     pub external_tools: &'a [ToolDef],
     pub history: &'a [Message],
     pub context: Option<String>,
-    pub skills: &'a [Skill],
     pub events: Vec<Message>,
-    pub workspace: &'a Workspace,
+    /// What the agent can do beyond the turn itself, in the order their
+    /// tools and prompt text appear.
+    pub capabilities: &'a [&'a dyn Capability],
     pub replay: Vec<JournalEntry>,
 }
 
@@ -52,10 +52,6 @@ pub struct TurnSettings<'a> {
     /// Which of newt's built-in tools the agent is offered. A compaction turn
     /// is always offered `checkpoint`.
     pub builtin_tools: crate::tools::BuiltinTools,
-    /// How long the first model call waits for the workspace's listing to
-    /// open the turn with its page index. Past it the turn starts without
-    /// the index; zero leaves the index out.
-    pub page_index_wait: std::time::Duration,
     pub lane: Lane,
     pub reset: bool,
     pub compaction: Option<Compaction<'a>>,

@@ -5,6 +5,11 @@ use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use newt_capabilities::memory::Memory;
+use newt_capabilities::skills::{Skill, Skills};
+use newt_capabilities::workspace::{
+    ListingFuture, PageFuture, PageKey, PageSource, Pages, Workspace,
+};
 use newt_core::commit::{HistoryPolicy, KeepAllToolCalls, Retained};
 use newt_core::journal::NoJournal;
 use newt_core::message::{Message, Part, Role, ToolCall};
@@ -13,11 +18,9 @@ use newt_core::provider::{
     CallTiming, Model, ModelResponse, ProviderError, StopReason, StreamEvent, Usage,
 };
 use newt_core::sink::NoSink;
-use newt_core::skills::Skill;
 use newt_core::steering::NoSteering;
 use newt_core::tools::{BuiltinTools, NoTools, Retention, ToolDef};
 use newt_core::turn::{Compaction, TurnDeps, TurnInput, TurnOutcome, TurnSettings, run_turn};
-use newt_core::workspace::{ListingFuture, PageFuture, PageKey, PageSource, Workspace};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
@@ -133,6 +136,14 @@ async fn turn_on(
     };
     let tools = add_task();
     let skills = skills();
+    let pages = Pages::new(
+        workspace.clone(),
+        if builtin_tools.offers("read_file") {
+            page_index_wait
+        } else {
+            Duration::ZERO
+        },
+    );
     let outcome = run_turn(
         &TurnDeps {
             model: &model,
@@ -151,9 +162,8 @@ async fn turn_on(
             external_tools: &tools,
             history: &[],
             context: None,
-            skills: &skills,
             events: vec![Message::user_text("hello")],
-            workspace,
+            capabilities: &[&pages, &Memory, &Skills::new(&skills, &NoTools)],
             replay: Vec::new(),
         },
         &TurnSettings {
@@ -166,7 +176,6 @@ async fn turn_on(
             recite: false,
             require_end_turn: false,
             builtin_tools,
-            page_index_wait,
             lane: Lane::Interactive,
             reset: false,
             compaction: compaction.map(|open_commitments| Compaction {
@@ -197,12 +206,12 @@ async fn by_default_every_builtin_is_offered() {
     assert_eq!(
         seen[0].tools,
         [
+            "end_turn",
+            "checkpoint",
             "read_file",
             "glob",
             "grep",
-            "end_turn",
             "remember",
-            "checkpoint",
             "load_skill",
             "add_task"
         ]
@@ -292,7 +301,7 @@ async fn a_zero_wait_leaves_the_index_out() {
 async fn a_list_keeps_only_the_named_builtins() {
     let only = BuiltinTools::only(&["read_file", "end_turn"]).unwrap();
     let (_, seen) = turn(vec![says(vec![Part::text("Hi.")])], only, None).await;
-    assert_eq!(seen[0].tools, ["read_file", "end_turn", "add_task"]);
+    assert_eq!(seen[0].tools, ["end_turn", "read_file", "add_task"]);
 }
 
 #[tokio::test]

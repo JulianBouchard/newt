@@ -10,6 +10,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use newt_capabilities::memory::Memory;
+use newt_capabilities::workspace::{
+    Listed, Listing, ListingFuture, Page, PageFuture, PageKey, PageSource, Pages, Workspace,
+};
 use newt_core::journal::{JournalEntry, NoJournal};
 use newt_core::message::{Message, Part, Role, ToolCall};
 use newt_core::prompt::{Lane, ModelRequest, ToolSpec};
@@ -20,9 +24,6 @@ use newt_core::sink::NoSink;
 use newt_core::steering::NoSteering;
 use newt_core::tools::{CallContext, Retention, ToolDef, ToolHost, ToolOutput};
 use newt_core::turn::{TurnDeps, TurnInput, TurnSettings, run_turn};
-use newt_core::workspace::{
-    Listed, Listing, ListingFuture, Page, PageFuture, PageKey, PageSource, Workspace,
-};
 use serde_json::json;
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
@@ -419,9 +420,11 @@ async fn write_then_read_with(
             external_tools: &[save],
             history: &[],
             context: None,
-            skills: &[],
             events: vec![Message::user_text("Berlin works too.")],
-            workspace: &workspace,
+            capabilities: &[
+                &Pages::new(workspace.clone(), std::time::Duration::from_secs(2)),
+                &Memory,
+            ],
             replay,
         },
         &TurnSettings {
@@ -434,7 +437,6 @@ async fn write_then_read_with(
             recite: true,
             require_end_turn: true,
             builtin_tools: newt_core::tools::BuiltinTools::ALL,
-            page_index_wait: std::time::Duration::from_secs(2),
             lane: Lane::Interactive,
             reset: false,
             compaction: None,

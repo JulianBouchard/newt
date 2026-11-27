@@ -5,6 +5,8 @@ use std::future::Future;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use newt_capabilities::memory::Memory;
+use newt_capabilities::workspace::{Pages, Workspace};
 use newt_core::event::Event;
 use newt_core::journal::{Journal, JournalEntry, JournalError};
 use newt_core::message::{Message, Part, Role, ToolCall};
@@ -16,7 +18,6 @@ use newt_core::sink::EventSink;
 use newt_core::steering::NoSteering;
 use newt_core::tools::{CallContext, Retention, ToolDef, ToolHost, ToolOutput};
 use newt_core::turn::{TurnDeps, TurnInput, TurnOutcome, TurnSettings, run_turn};
-use newt_core::workspace::Workspace;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
@@ -177,9 +178,11 @@ async fn run(
             external_tools: &tools(),
             history: &[],
             context: None,
-            skills: &[],
             events: vec![Message::user_text("Remote only.")],
-            workspace: &Workspace::default(),
+            capabilities: &[
+                &Pages::new(Workspace::default(), std::time::Duration::from_secs(2)),
+                &Memory,
+            ],
             replay,
         },
         &TurnSettings {
@@ -192,7 +195,6 @@ async fn run(
             recite: true,
             require_end_turn: true,
             builtin_tools: newt_core::tools::BuiltinTools::ALL,
-            page_index_wait: std::time::Duration::from_secs(2),
             lane: Lane::Interactive,
             reset: false,
             compaction: None,

@@ -1,12 +1,12 @@
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use newt_capabilities::skills::Skill;
+use newt_capabilities::workspace::Workspace;
 use newt_core::journal::JournalEntry;
 use newt_core::prompt::{Effort, Lane};
-use newt_core::skills::Skill;
 use newt_core::tools::{BuiltinTools, NoTools, ToolDef, ToolHost};
 use newt_core::turn::{Compaction, TurnSettings};
-use newt_core::workspace::Workspace;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -237,7 +237,6 @@ impl AgentSettings {
             recite: self.recite,
             require_end_turn: self.require_end_turn,
             builtin_tools: self.builtin_tools,
-            page_index_wait: self.page_index_wait,
             lane,
             reset,
             compaction: None,
@@ -257,7 +256,6 @@ impl AgentSettings {
             recite: false,
             require_end_turn: false,
             builtin_tools: self.builtin_tools,
-            page_index_wait: self.page_index_wait,
             lane: Lane::Background,
             reset: false,
             compaction: Some(compaction),
@@ -270,7 +268,7 @@ impl AgentSettings {
 pub struct BackendError(pub String);
 
 pub trait Backend: Send + Sync + 'static {
-    type Host: ToolHost + 'static;
+    type Host: ToolHost + newt_capabilities::skills::SkillSource + 'static;
 
     fn prepare(
         &self,

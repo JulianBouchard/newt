@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use futures_util::future::join_all;
-use newt_core::workspace::{
+use newt_capabilities::workspace::{
     Invalidator, Listing, ListingFuture, Page, PageFuture, PageKey, PageSource,
 };
 

@@ -22,6 +22,7 @@ embedded-postgres = ["dep:postgresql_embedded", "dep:postgresql_archive"]
 anyhow = "1.0.104"
 axum = "0.8.9"
 futures-util = "0.3.34"
+newt-capabilities = { version = "2.5.1", path = "../newt-capabilities" }
 newt-core = { version = "2.5.1", path = "../newt-core" }
 newt-providers = { version = "2.5.1", path = "../newt-providers" }
 newt-otlp = { version = "2.5.1", path = "../newt-otlp" }

@@ -2,7 +2,7 @@
 //! a path pattern such as `orders/{id}.md`, and reading a path it matches
 //! fills its URI template with the same values.
 
-use newt_core::workspace::{Listed, PageKey, Template, capture, fill};
+use newt_capabilities::workspace::{Listed, PageKey, Template, capture, fill};
 use rmcp::model::ResourceTemplate;
 
 use super::pages::META_KEY;

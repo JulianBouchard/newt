@@ -6,6 +6,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
+use newt_capabilities::memory::Memory;
+use newt_capabilities::workspace::{Pages, Workspace};
 use newt_core::event::{Event, EventKind};
 use newt_core::journal::NoJournal;
 use newt_core::message::{Message, Part, Role, ToolCall};
@@ -17,7 +19,6 @@ use newt_core::sink::EventSink;
 use newt_core::steering::{Steered, Steering};
 use newt_core::tools::NoTools;
 use newt_core::turn::{TurnDeps, TurnInput, TurnOutcome, TurnSettings, run_turn};
-use newt_core::workspace::Workspace;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
@@ -164,9 +165,11 @@ async fn turn(model: &SlowModel, steering: &ScheduledSteering, events: &Events) 
             external_tools: &[],
             history: &[],
             context: None,
-            skills: &[],
             events: vec![Message::user_text("Find me roles in Lisbon.")],
-            workspace: &Workspace::default(),
+            capabilities: &[
+                &Pages::new(Workspace::default(), std::time::Duration::from_secs(2)),
+                &Memory,
+            ],
             replay: Vec::new(),
         },
         &TurnSettings {
@@ -179,7 +182,6 @@ async fn turn(model: &SlowModel, steering: &ScheduledSteering, events: &Events) 
             recite: true,
             require_end_turn: true,
             builtin_tools: newt_core::tools::BuiltinTools::ALL,
-            page_index_wait: std::time::Duration::from_secs(2),
             lane: Lane::Interactive,
             reset: false,
             compaction: None,

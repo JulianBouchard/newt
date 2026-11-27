@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use newt_core::workspace::{PageSource, Workspace};
+use newt_capabilities::workspace::{PageSource, Workspace};
 use newt_server::backend::SessionState;
 use newt_server::mcp::{McpAuth, McpServer, Toolset};
 use proptest::prelude::*;

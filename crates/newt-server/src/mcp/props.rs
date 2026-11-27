@@ -203,7 +203,8 @@ fn expected_result(meta: &Map<String, Value>) -> ExpectedResult {
         .is_none_or(|value| page_key_list(value).is_some());
     let ends_ok = meta.get("newt/ends_turn").is_none_or(Value::is_boolean);
     let pages_ok = meta.get("newt/pages").is_none_or(|value| {
-        let Ok(pages) = serde_json::from_value::<Vec<newt_core::workspace::Page>>(value.clone())
+        let Ok(pages) =
+            serde_json::from_value::<Vec<newt_capabilities::workspace::Page>>(value.clone())
         else {
             return false;
         };

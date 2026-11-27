@@ -1,17 +1,17 @@
 use std::time::Instant;
 
 use super::Timed;
+use crate::capability::Capability;
 use crate::event::{Event, EventKind};
 use crate::journal::{Journal, JournalEntry};
 use crate::message::ToolCall;
 use crate::sink::EventSink;
-use crate::skills::Skill;
-use crate::tools::{CallContext, ToolHost, ToolOutput, run_workspace_tool};
+use crate::tools::{CallContext, ToolHost, ToolOutput};
 use crate::turn::TurnContext;
 
-pub(super) async fn timed_read(context: &TurnContext<'_>, call: &ToolCall) -> (ToolOutput, u64) {
+pub(super) async fn timed_capability(capability: &dyn Capability, call: &ToolCall) -> Timed {
     let started = Instant::now();
-    let output = run_workspace_tool(call, context.workspace).await;
+    let output = capability.call(call).await;
     (crate::nul::clean_output(output), elapsed_ms(started))
 }
 
@@ -53,31 +53,21 @@ pub(super) async fn timed_call<H: ToolHost>(
     (crate::nul::clean_output(output), elapsed_ms(started))
 }
 
-pub(super) async fn timed_skill_load<H: ToolHost>(
-    host: &H,
-    call: &ToolCall,
-    skill: &Skill,
-) -> Timed {
-    let started = Instant::now();
-    let output = host
-        .load_skill(skill, crate::skills::requested_file(call))
-        .await;
-    (crate::nul::clean_output(output), elapsed_ms(started))
-}
-
 pub(super) fn call_context(context: &TurnContext<'_>, call: &ToolCall) -> CallContext {
-    CallContext {
+    let mut call_context = CallContext {
         idempotency_key: format!("{}:{}:{}", context.ids.session, context.ids.turn, call.id),
-        skills_loaded: context.skills_loaded(),
-        pages_read: context.workspace.pages_read(),
         traceparent: Some(crate::trace::tool_traceparent(
             context.ids.session,
             context.ids.turn,
             context.ids.started,
             &call.id,
         )),
-        progress: None,
+        ..CallContext::default()
+    };
+    for capability in context.capabilities {
+        capability.call_context(&mut call_context);
     }
+    call_context
 }
 
 pub(super) fn record_output<J: Journal>(journal: &J, call: &ToolCall, output: &ToolOutput) {

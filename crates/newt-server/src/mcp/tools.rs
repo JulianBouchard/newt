@@ -1,9 +1,9 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use newt_capabilities::workspace::PageKey;
 use newt_core::prompt::ToolSpec;
 use newt_core::tools::{Retention, ToolDef};
-use newt_core::workspace::PageKey;
 use rmcp::model::{JsonObject, Tool};
 use serde::de::DeserializeOwned;
 use serde_json::Value;

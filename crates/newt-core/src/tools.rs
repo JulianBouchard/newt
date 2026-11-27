@@ -3,24 +3,18 @@ use std::future::Future;
 use serde::{Deserialize, Serialize};
 
 use crate::message::ToolCall;
+use crate::page::{Page, PageKey};
 use crate::prompt::ToolSpec;
-use crate::skills::Skill;
-use crate::workspace::{Page, PageKey};
 
 mod builtin;
 mod builtin_set;
 mod end_turn;
 #[cfg(test)]
 mod fuzz;
-mod workspace;
 
-pub(crate) use builtin::remember;
-pub use builtin::{
-    BUILTINS, Builtin, END_TURN, READ_FILE, REMEMBER, REMEMBER_LIMIT, builtin_tools,
-};
+pub use builtin::{BUILTINS, Builtin, END_TURN, builtin_tools};
 pub use builtin_set::BuiltinTools;
 pub use end_turn::{ENDS_TURN_NOTE, EndTurn};
-pub(crate) use workspace::{is_workspace_tool, run_workspace_tool};
 
 const MODEL_NAMESPACE: &str = "functions.";
 
@@ -145,20 +139,6 @@ pub trait ToolHost: Send + Sync {
         call: &ToolCall,
         context: &CallContext,
     ) -> impl Future<Output = ToolOutput> + Send;
-
-    /// Fetch a skill this host serves ([`Skill::served_by`] is set), or one of
-    /// its files when `file` is given. The default serves none.
-    fn load_skill(
-        &self,
-        skill: &Skill,
-        file: Option<&str>,
-    ) -> impl Future<Output = ToolOutput> + Send {
-        let _ = file;
-        std::future::ready(ToolOutput::error(format!(
-            "The skill `{}` cannot be loaded here.",
-            skill.name
-        )))
-    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -172,9 +152,4 @@ impl ToolHost for NoTools {
     ) -> impl Future<Output = ToolOutput> + Send {
         std::future::ready(ToolOutput::error(format!("unknown tool `{}`", call.name)))
     }
-}
-
-fn parse<'a, T: Deserialize<'a>>(call: &'a ToolCall) -> Result<T, String> {
-    T::deserialize(&call.arguments)
-        .map_err(|error| format!("invalid arguments for {}: {error}", call.name))
 }

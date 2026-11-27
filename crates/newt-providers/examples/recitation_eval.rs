@@ -18,6 +18,8 @@ use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use newt_capabilities::memory::Memory;
+use newt_capabilities::workspace::{Pages, Workspace};
 use newt_core::journal::NoJournal;
 use newt_core::message::{Message, Part, Role, ToolCall};
 use newt_core::prompt::{Effort, Lane, ToolSpec};
@@ -25,7 +27,6 @@ use newt_core::sink::NoSink;
 use newt_core::steering::NoSteering;
 use newt_core::tools::{CallContext, Retention, ToolDef, ToolHost, ToolOutput};
 use newt_core::turn::{TurnDeps, TurnInput, TurnSettings, run_turn};
-use newt_core::workspace::Workspace;
 use newt_providers::{Protocol, ProviderClient};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -377,7 +378,6 @@ async fn run_job(client: &ProviderClient, model: &str, job: &Job, run: u64) -> V
         recite: job.recite,
         require_end_turn: false,
         builtin_tools: newt_core::tools::BuiltinTools::ALL,
-        page_index_wait: std::time::Duration::from_secs(2),
         lane: Lane::Interactive,
         reset: false,
         compaction: None,
@@ -401,9 +401,11 @@ async fn run_job(client: &ProviderClient, model: &str, job: &Job, run: u64) -> V
             external_tools: &tools,
             history: &[],
             context: None,
-            skills: &[],
             events: vec![Message::user_text(case.ask.clone())],
-            workspace: &workspace,
+            capabilities: &[
+                &Pages::new(workspace.clone(), std::time::Duration::from_secs(2)),
+                &Memory,
+            ],
             replay: Vec::new(),
         },
         &settings,

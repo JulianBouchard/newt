@@ -4,6 +4,9 @@ use std::collections::{BTreeMap, VecDeque};
 use std::future::Future;
 use std::sync::Mutex;
 
+use newt_capabilities::memory::Memory;
+use newt_capabilities::skills::{Skill, SkillSource, Skills};
+use newt_capabilities::workspace::{Pages, Workspace};
 use newt_core::journal::NoJournal;
 use newt_core::message::{Message, Part, Role, ToolCall};
 use newt_core::prompt::{Lane, ModelRequest, ToolSpec};
@@ -11,11 +14,9 @@ use newt_core::provider::{
     CallTiming, Model, ModelResponse, ProviderError, StopReason, StreamEvent, Usage,
 };
 use newt_core::sink::NoSink;
-use newt_core::skills::Skill;
 use newt_core::steering::NoSteering;
 use newt_core::tools::{CallContext, PageRead, Retention, ToolDef, ToolHost, ToolOutput};
 use newt_core::turn::{TurnDeps, TurnInput, TurnOutcome, TurnSettings, run_turn};
-use newt_core::workspace::Workspace;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
@@ -88,17 +89,19 @@ impl ToolHost for Seeing {
         self.0.lock().unwrap().push(context.clone());
         std::future::ready(ToolOutput::ok("sent"))
     }
+}
 
-    fn load_skill(
-        &self,
-        skill: &Skill,
-        file: Option<&str>,
-    ) -> impl Future<Output = ToolOutput> + Send {
+impl SkillSource for Seeing {
+    fn load<'a>(
+        &'a self,
+        skill: &'a Skill,
+        file: Option<&'a str>,
+    ) -> futures_util::future::BoxFuture<'a, ToolOutput> {
         self.1
             .lock()
             .unwrap()
             .push(format!("{} {}", skill.name, file.unwrap_or("SKILL.md")));
-        std::future::ready(ToolOutput::ok("Served instructions."))
+        Box::pin(std::future::ready(ToolOutput::ok("Served instructions.")))
     }
 }
 
@@ -161,9 +164,12 @@ async fn run(
             external_tools: &[send],
             history: &[],
             context: None,
-            skills,
             events: vec![Message::user_text("Any news?")],
-            workspace: &workspace,
+            capabilities: &[
+                &Pages::new(workspace.clone(), std::time::Duration::from_secs(2)),
+                &Memory,
+                &Skills::new(skills, &host),
+            ],
             replay: Vec::new(),
         },
         &TurnSettings {
@@ -176,7 +182,6 @@ async fn run(
             recite: true,
             require_end_turn: true,
             builtin_tools: newt_core::tools::BuiltinTools::ALL,
-            page_index_wait: std::time::Duration::from_secs(2),
             lane: Lane::Interactive,
             reset: false,
             compaction: None,

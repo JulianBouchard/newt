@@ -9,6 +9,8 @@ use std::future::Future;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use newt_capabilities::memory::Memory;
+use newt_capabilities::workspace::{Pages, Workspace};
 use newt_core::journal::NoJournal;
 use newt_core::message::{Message, Part, Role, ToolCall};
 use newt_core::prompt::{Effort, Lane, ModelRequest, ToolSpec};
@@ -19,7 +21,6 @@ use newt_core::sink::NoSink;
 use newt_core::steering::NoSteering;
 use newt_core::tools::{CallContext, Retention, ToolDef, ToolHost, ToolOutput};
 use newt_core::turn::{TurnDeps, TurnInput, TurnSettings, run_turn};
-use newt_core::workspace::Workspace;
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -206,9 +207,11 @@ fn run(script: Vec<Message>, require_end_turn: bool) -> Ran {
                     external_tools: &tools,
                     history: &history,
                     context: None,
-                    skills: &[],
                     events: vec![Message::user_text("Only remote roles please.")],
-                    workspace: &workspace,
+                    capabilities: &[
+                        &Pages::new(workspace.clone(), std::time::Duration::from_secs(2)),
+                        &Memory,
+                    ],
                     replay: Vec::new(),
                 },
                 &TurnSettings {
@@ -221,7 +224,6 @@ fn run(script: Vec<Message>, require_end_turn: bool) -> Ran {
                     recite: true,
                     require_end_turn,
                     builtin_tools: newt_core::tools::BuiltinTools::ALL,
-                    page_index_wait: std::time::Duration::from_secs(2),
                     lane: Lane::Interactive,
                     reset: false,
                     compaction: None,

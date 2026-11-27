@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::future::join_all;
-use newt_core::workspace::{
+use newt_capabilities::workspace::{
     Listed, Listing, ListingFuture, Page, PageFuture, PageKey, PageSource, Workspace,
 };
 use proptest::prelude::*;

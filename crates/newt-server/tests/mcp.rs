@@ -10,6 +10,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use newt_capabilities::memory::Memory;
+use newt_capabilities::workspace::{
+    Listed, Listing, ListingFuture, Page, PageFuture, PageKey, PageSource, Pages, Workspace,
+};
 use newt_core::journal::NoJournal;
 use newt_core::message::{Message, Part, Role, ToolCall};
 use newt_core::prompt::{Lane, ModelRequest};
@@ -20,9 +24,6 @@ use newt_core::sink::NoSink;
 use newt_core::steering::NoSteering;
 use newt_core::tools::{CallContext, PageRead, Retention, ToolHost};
 use newt_core::turn::{TurnDeps, TurnInput, TurnSettings, run_turn};
-use newt_core::workspace::{
-    Listed, Listing, ListingFuture, Page, PageFuture, PageKey, PageSource, Workspace,
-};
 use newt_server::backend::{SessionState, TurnState};
 use newt_server::mcp::{CallLimits, McpAuth, McpServer, Toolset};
 use rmcp::model::{
@@ -584,9 +585,11 @@ async fn an_mcp_write_invalidates_a_page_and_the_next_read_refetches_it() {
             external_tools: &toolset.tools,
             history: &[],
             context: None,
-            skills: &[],
             events: vec![Message::user_text("Berlin works too.")],
-            workspace: &workspace,
+            capabilities: &[
+                &Pages::new(workspace.clone(), std::time::Duration::from_secs(2)),
+                &Memory,
+            ],
             replay: Vec::new(),
         },
         &TurnSettings {
@@ -599,7 +602,6 @@ async fn an_mcp_write_invalidates_a_page_and_the_next_read_refetches_it() {
             recite: true,
             require_end_turn: true,
             builtin_tools: newt_core::tools::BuiltinTools::ALL,
-            page_index_wait: std::time::Duration::from_secs(2),
             lane: Lane::Interactive,
             reset: false,
             compaction: None,

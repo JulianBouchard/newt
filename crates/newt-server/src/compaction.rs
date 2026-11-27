@@ -36,6 +36,7 @@ pub(crate) async fn compact_if_over_budget<B: Backend, M: Model>(
     let cancel = inner.turns.child_token();
     let sink: &dyn EventSink = &inner.observers;
     tracing::info!(agent = %lease.agent, key = %lease.key, tokens_before, budget, "compacting session history");
+    let capabilities = prepared.capabilities();
     let result = run_turn(
         &TurnDeps {
             model: &inner.model,
@@ -54,9 +55,8 @@ pub(crate) async fn compact_if_over_budget<B: Backend, M: Model>(
             external_tools: &prepared.tools,
             history: &history,
             context: Some(COMPACTION_INSTRUCTION.to_owned()),
-            skills: &prepared.skills,
             events: Vec::new(),
-            workspace: &prepared.workspace,
+            capabilities: &capabilities.list(),
             replay: Vec::new(),
         },
         &prepared.settings.compaction(Compaction {

@@ -16,10 +16,10 @@ mod finish;
 mod outward;
 mod plan;
 
-use calls::{call_context, record_output, timed_call, timed_read, timed_skill_load};
+use calls::{call_context, record_output, timed_call, timed_capability};
 pub(crate) use early::start_early;
-use early::take_early;
-use finish::{apply_workspace_changes, ended_by_tool, finish_batch};
+use early::{take_early, take_early_capability};
+use finish::{after_step, ended_by_tool, finish_batch};
 use outward::run_outward;
 use plan::{END_TURN_BLOCKED, Plan, Planned, failure, plan_calls};
 
@@ -38,12 +38,11 @@ pub(crate) type Timed = (ToolOutput, u64);
 /// Outputs of calls that started while the model was still streaming, by call id.
 pub(crate) type Early = HashMap<String, Timed>;
 
-/// Which slots run where: done already, workspace reads, served skill loads
-/// (with the skill's index), concurrent host calls, and outward calls in order.
+/// Which slots run where: done already, capability calls (with the
+/// capability's index), concurrent host calls, and outward calls in order.
 struct Lanes {
     slots: Vec<Option<Timed>>,
-    workspace_reads: Vec<usize>,
-    skill_loads: Vec<(usize, usize)>,
+    capability: Vec<(usize, usize)>,
     concurrent: Vec<usize>,
     outward: Vec<usize>,
 }
@@ -52,8 +51,7 @@ impl Lanes {
     fn of(plans: Vec<Plan>) -> Self {
         let mut lanes = Self {
             slots: Vec::with_capacity(plans.len()),
-            workspace_reads: Vec::new(),
-            skill_loads: Vec::new(),
+            capability: Vec::new(),
             concurrent: Vec::new(),
             outward: Vec::new(),
         };
@@ -63,8 +61,7 @@ impl Lanes {
                     lanes.slots.push(Some((output, ms)));
                     continue;
                 }
-                Plan::Skill(index) => lanes.skill_loads.push((slot, index)),
-                Plan::Workspace => lanes.workspace_reads.push(slot),
+                Plan::Capability(index) => lanes.capability.push((slot, index)),
                 Plan::Concurrent => lanes.concurrent.push(slot),
                 Plan::Outward => lanes.outward.push(slot),
             }
@@ -99,15 +96,15 @@ pub(crate) async fn run_tools<M, H: ToolHost, S, J: Journal>(
 
     let Lanes {
         mut slots,
-        workspace_reads,
-        skill_loads,
+        capability,
         concurrent,
         outward,
     } = Lanes::of(plans);
 
     let written = response_written(tool_calls, &concurrent, context, replay, journal);
-    let workspace_reads = take_early::<J>(tool_calls, workspace_reads, &mut slots, early, None);
-    let concurrent = take_early(tool_calls, concurrent, &mut slots, early, Some(journal));
+    let capability =
+        take_early_capability(tool_calls, capability, &mut slots, early, context, journal);
+    let concurrent = take_early(tool_calls, concurrent, &mut slots, early, journal);
     let contexts: Vec<CallContext> = concurrent
         .iter()
         .map(|&slot| call_context(context, &tool_calls[slot]))
@@ -123,28 +120,18 @@ pub(crate) async fn run_tools<M, H: ToolHost, S, J: Journal>(
             after_written(written, host, call, call_context, context, deps.sink)
         })
         .collect();
-    let reads: Vec<_> = workspace_reads
+    let own: Vec<_> = capability
         .iter()
-        .map(|&slot| timed_read(context, &tool_calls[slot]))
+        .map(|&(slot, index)| timed_capability(context.capabilities[index], &tool_calls[slot]))
         .collect();
-    let loads: Vec<_> = skill_loads
-        .iter()
-        .map(|&(slot, index)| timed_skill_load(host, &tool_calls[slot], &context.skills[index]))
-        .collect();
-    let (read_outputs, load_outputs, outputs): (Vec<Timed>, Vec<Timed>, Vec<Timed>) = futures_util::join!(
-        join_all(reads),
-        join_all(loads),
+    let (own_outputs, outputs): (Vec<Timed>, Vec<Timed>) = futures_util::join!(
+        join_all(own),
         stream::iter(calls).buffered(TOOL_CONCURRENCY).collect()
     );
-    for (&slot, output) in workspace_reads.iter().zip(read_outputs) {
-        slots[slot] = Some(output);
-    }
-    for (&(slot, _), output) in skill_loads.iter().zip(load_outputs) {
-        let call = &tool_calls[slot];
-        if !output.0.is_error {
-            context.mark_skill_loaded(call);
+    for (&(slot, index), output) in capability.iter().zip(own_outputs) {
+        if context.capabilities[index].journals() {
+            record_output(journal, &tool_calls[slot], &output.0);
         }
-        record_output(journal, call, &output.0);
         slots[slot] = Some(output);
     }
     for (&slot, output) in concurrent.iter().zip(outputs) {
@@ -175,7 +162,7 @@ pub(crate) async fn run_tools<M, H: ToolHost, S, J: Journal>(
         end = ended_by_tool(tool_calls, &outputs, context);
     }
 
-    apply_workspace_changes(tool_calls, &mut outputs, context, replay);
+    after_step(tool_calls, &mut outputs, context, replay);
     let mut batch = finish_batch(tool_calls, outputs, end, context, deps.sink);
     batch.checkpoint = checkpoint;
     batch

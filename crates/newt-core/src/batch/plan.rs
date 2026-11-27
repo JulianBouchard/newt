@@ -1,10 +1,7 @@
 use crate::checkpoint::{CHECKPOINT, Checkpoint};
 use crate::journal::Replay;
 use crate::message::ToolCall;
-use crate::skills::{self, LOAD_SKILL};
-use crate::tools::{
-    END_TURN, EndTurn, REMEMBER, Retention, ToolOutput, is_workspace_tool, remember,
-};
+use crate::tools::{END_TURN, EndTurn, Retention, ToolOutput};
 use crate::turn::TurnContext;
 
 pub(super) const END_TURN_BLOCKED: &str = "Turn not ended: a tool call in this batch failed. Deal with the failure, then call end_turn again.";
@@ -22,8 +19,7 @@ const END_TURN_WHILE_COMPACTING: &str = "Compaction ends with checkpoint, not en
 
 pub(super) enum Plan {
     Done(ToolOutput, u64),
-    Skill(usize),
-    Workspace,
+    Capability(usize),
     Concurrent,
     Outward,
 }
@@ -65,23 +61,16 @@ pub(super) fn plan_calls(
                 );
             }
             if let Some(output) = replay.output(&call.id) {
-                if call.name == LOAD_SKILL && !output.is_error {
-                    context.mark_skill_loaded(call);
+                if let Some(capability) = context.owner(&call.name) {
+                    capability.replayed(call, output);
                 }
                 return Plan::Done(output.clone(), 0);
             }
             if !context.retention.contains_key(&call.name) {
                 return Plan::Done(failure(format!("unknown tool `{}`", call.name)), 0);
             }
-            if call.name == LOAD_SKILL {
-                if let Some(index) = skills::served(call, context.skills) {
-                    return Plan::Skill(index);
-                }
-                let output = skills::load(call, context.skills);
-                if !output.is_error {
-                    context.mark_skill_loaded(call);
-                }
-                return Plan::Done(output, 0);
+            if let Some(&index) = context.owners.get(&call.name) {
+                return Plan::Capability(index);
             }
             if call.name == CHECKPOINT {
                 return Plan::Done(plan_checkpoint(call, tool_calls.len(), context, &mut checkpoint), 0);
@@ -104,12 +93,6 @@ pub(super) fn plan_calls(
                     },
                     0,
                 );
-            }
-            if call.name == REMEMBER {
-                return Plan::Done(remember(call), 0);
-            }
-            if is_workspace_tool(&call.name) {
-                return Plan::Workspace;
             }
             match context.retention.get(&call.name) {
                 Some(Retention::Outward) if context.ending.is_compaction() => {

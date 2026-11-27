@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use newt_core::workspace::Workspace;
+use newt_capabilities::workspace::Workspace;
 use newt_server::backend::StaticBackend;
 use newt_server::http::{AppState, router};
 use newt_server::live::spawn_listener;

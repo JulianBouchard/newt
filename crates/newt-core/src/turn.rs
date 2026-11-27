@@ -1,16 +1,15 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
-use std::sync::Mutex;
+use std::collections::{HashMap, HashSet};
 
+use crate::capability::Capability;
 use crate::commit::{CommitRules, HistoryPolicy, committed_messages};
 use crate::event::{Event, EventKind, FailureReason};
 use crate::journal::Journal;
-use crate::message::{Message, ToolCall};
+use crate::message::Message;
+use crate::page::PageKey;
 use crate::prompt::{LayerFingerprint, Prompt, ToolSpec};
 use crate::provider::Model;
-use crate::skills::{Skill, with_index};
 use crate::steering::Steering;
 use crate::tools::{Retention, ToolHost};
-use crate::workspace::{PageKey, Workspace};
 
 mod call;
 mod coalesce;
@@ -22,30 +21,16 @@ mod types;
 
 use drive::{Finish, drive};
 pub(crate) use ending::Ending;
-use setup::{offered_skills, tool_table, turn_context, turn_started};
+use setup::{tool_table, turn_context, turn_started, with_capability_text};
 use state::TurnState;
 pub use types::{
     CallReport, Compaction, TurnDeps, TurnError, TurnFailure, TurnInput, TurnOutcome, TurnSettings,
 };
 
-impl TurnContext<'_> {
-    fn loaded(&self) -> std::sync::MutexGuard<'_, BTreeSet<String>> {
-        match self.loaded_skills.lock() {
-            Ok(loaded) => loaded,
-            Err(poisoned) => poisoned.into_inner(),
-        }
-    }
-
-    pub(crate) fn mark_skill_loaded(&self, call: &ToolCall) {
-        if let Some(name) = crate::skills::requested(call)
-            && crate::skills::requested_file(call).is_none()
-        {
-            self.loaded().insert(name.to_owned());
-        }
-    }
-
-    pub(crate) fn skills_loaded(&self) -> Vec<String> {
-        self.loaded().iter().cloned().collect()
+impl<'a> TurnContext<'a> {
+    /// The capability whose tool this is.
+    pub(crate) fn owner(&self, name: &str) -> Option<&'a dyn Capability> {
+        self.owners.get(name).map(|&index| self.capabilities[index])
     }
 }
 
@@ -60,15 +45,16 @@ pub(crate) struct TurnContext<'a> {
     pub(crate) ids: TurnIds<'a>,
     system: &'a str,
     history: &'a [Message],
-    pub(crate) workspace: &'a Workspace,
     specs: &'a [ToolSpec],
     pub(crate) retention: &'a HashMap<String, Retention>,
     pub(crate) invalidates: &'a HashMap<String, Vec<PageKey>>,
     pub(crate) ends_turn: &'a HashSet<String>,
     pub(crate) idempotent: &'a HashSet<String>,
     pub(crate) ending: Ending<'a>,
-    pub(crate) skills: &'a [Skill],
-    loaded_skills: Mutex<BTreeSet<String>>,
+    /// The capabilities that offer at least one tool this turn.
+    pub(crate) capabilities: &'a [&'a dyn Capability],
+    /// Which of `capabilities` owns each of their tools.
+    pub(crate) owners: &'a HashMap<String, usize>,
     prefix_fingerprint: LayerFingerprint,
     history_fingerprint: LayerFingerprint,
 }
@@ -83,13 +69,17 @@ pub async fn run_turn<M: Model, H: ToolHost, S: Steering, J: Journal>(
     settings: &TurnSettings<'_>,
 ) -> Result<TurnOutcome, TurnFailure> {
     let sink = deps.sink;
-    let skills = offered_skills(input.skills, settings.builtin_tools);
     let ending = Ending::of(settings);
-    let tools = match tool_table(input.external_tools, skills, ending, settings.builtin_tools) {
+    let tools = match tool_table(
+        input.external_tools,
+        input.capabilities,
+        ending,
+        settings.builtin_tools,
+    ) {
         Ok(table) => table,
         Err(error) => return Err(TurnFailure::before_start(error, input.events)),
     };
-    let system = with_index(input.system, skills);
+    let system = with_capability_text(input.system, &tools.capabilities);
     let layers = Prompt {
         system: &system,
         tools: &tools.specs,
@@ -106,26 +96,19 @@ pub async fn run_turn<M: Model, H: ToolHost, S: Steering, J: Journal>(
         },
         system: &system,
         history: input.history,
-        workspace: input.workspace,
         specs: &tools.specs,
         retention: &tools.retention,
         invalidates: &tools.invalidates,
         ends_turn: &tools.ends_turn,
         idempotent: &tools.idempotent,
         ending,
-        skills,
-        loaded_skills: Mutex::new(BTreeSet::new()),
+        capabilities: &tools.capabilities,
+        owners: &tools.owners,
         prefix_fingerprint: layers.prefix_fingerprint(),
         history_fingerprint: layers.history_fingerprint(),
     };
     sink.emit(started);
-    let turn_context = turn_context(
-        input.workspace,
-        settings.builtin_tools,
-        settings.page_index_wait,
-        input.context,
-    )
-    .await;
+    let turn_context = turn_context(&tools.capabilities, input.context).await;
     let mut state = TurnState::new(turn_context, input.events, input.replay);
 
     let result = drive(deps, &context, settings, &mut state).await;

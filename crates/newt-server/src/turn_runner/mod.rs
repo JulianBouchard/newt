@@ -188,6 +188,7 @@ async fn run_one_turn<B: Backend, M: Model>(
         None => &*inner.history,
     };
     inner.metrics.count(Counter::TurnsStarted);
+    let capabilities = prepared.capabilities();
     let result = run_turn(
         &TurnDeps {
             model: &inner.model,
@@ -210,9 +211,8 @@ async fn run_one_turn<B: Backend, M: Model>(
             external_tools: &prepared.tools,
             history: &history,
             context: prepared.context.clone(),
-            skills: &prepared.skills,
             events,
-            workspace: &prepared.workspace,
+            capabilities: &capabilities.list(),
             replay: plan.replay,
         },
         &prepared.settings.turn(lane, reset),

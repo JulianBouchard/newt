@@ -1302,13 +1302,30 @@ dependencies = [
 ]
 
 [[package]]
-name = "newt-core"
+name = "newt-capabilities"
 version = "2.5.1"
 dependencies = [
  "futures-util",
  "globset",
+ "newt-core",
  "proptest",
  "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "newt-core"
+version = "2.5.1"
+dependencies = [
+ "futures-util",
+ "newt-capabilities",
+ "proptest",
  "serde",
  "serde_json",
  "tempfile",
@@ -1363,6 +1380,7 @@ name = "newt-otlp"
 version = "2.5.1"
 dependencies = [
  "axum",
+ "newt-capabilities",
  "newt-core",
  "newt-providers",
  "reqwest",
@@ -1380,6 +1398,7 @@ version = "2.5.1"
 dependencies = [
  "axum",
  "futures-util",
+ "newt-capabilities",
  "newt-core",
  "proptest",
  "reqwest",
@@ -1398,6 +1417,7 @@ dependencies = [
  "anyhow",
  "axum",
  "futures-util",
+ "newt-capabilities",
  "newt-core",
  "newt-otlp",
  "newt-providers",

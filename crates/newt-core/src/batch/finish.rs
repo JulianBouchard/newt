@@ -1,11 +1,12 @@
 use std::collections::HashMap;
 
 use super::Batch;
+use crate::capability::StepResult;
 use crate::event::{Event, EventKind};
 use crate::journal::Replay;
 use crate::message::{ToolCall, ToolResult};
 use crate::sink::EventSink;
-use crate::tools::{EndTurn, REMEMBER, Retention, ToolOutput};
+use crate::tools::{EndTurn, Retention, ToolOutput};
 use crate::turn::TurnContext;
 
 /// The end of the turn when a successful call of a tool that ends it (its
@@ -38,7 +39,7 @@ pub(super) fn finish_batch(
     let mut results = Vec::with_capacity(outputs.len());
     let effects = tool_calls.iter().zip(&outputs).any(|(call, (output, _))| {
         !output.is_error
-            && call.name != REMEMBER
+            && !context.owners.contains_key(&call.name)
             && matches!(
                 context.retention.get(&call.name),
                 Some(Retention::Durable | Retention::Outward)
@@ -89,45 +90,34 @@ pub(super) fn finish_batch(
     }
 }
 
-pub(super) fn apply_workspace_changes(
+/// Shows each capability the step's results, a tool's declared invalidations
+/// added to each of its successful results.
+pub(super) fn after_step(
     tool_calls: &[ToolCall],
     outputs: &mut [(ToolOutput, u64)],
     context: &TurnContext<'_>,
     replay: &Replay,
 ) {
-    let workspace = context.workspace;
-    let mut changed = false;
-    for (call, (output, _)) in tool_calls.iter().zip(outputs.iter_mut()) {
-        if output.is_error {
-            continue;
-        }
-        let prefetch = std::mem::take(&mut output.prefetch);
-        if replay.output(&call.id).is_none() {
-            workspace.prefetch(prefetch);
-        }
-        let mut prefixes = std::mem::take(&mut output.invalidate);
-        if let Some(declared) = context.invalidates.get(&call.name) {
-            prefixes.extend(declared.iter().cloned());
-        }
-        let mut touched = workspace.invalidate(&prefixes);
-        let pages = std::mem::take(&mut output.pages);
-        if replay.output(&call.id).is_none() {
-            touched.extend(workspace.put(pages));
-        }
-        if touched.is_empty() {
-            continue;
-        }
-        changed = true;
-        touched.sort();
-        touched.dedup();
-        output.content.push_str(
-            "
-(workspace pages changed: ",
-        );
-        output.content.push_str(&touched.join(", "));
-        output.content.push(')');
+    if context.capabilities.is_empty() {
+        return;
     }
-    if changed {
-        workspace.refresh_read_pages_in_background();
+    let mut step: Vec<StepResult<'_>> = tool_calls
+        .iter()
+        .zip(outputs.iter_mut())
+        .map(|(call, (output, _))| {
+            if !output.is_error
+                && let Some(declared) = context.invalidates.get(&call.name)
+            {
+                output.invalidate.extend(declared.iter().cloned());
+            }
+            StepResult {
+                call,
+                output,
+                replayed: replay.output(&call.id).is_some(),
+            }
+        })
+        .collect();
+    for capability in context.capabilities {
+        capability.after_step(&mut step);
     }
 }

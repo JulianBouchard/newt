@@ -9,11 +9,12 @@ use newt_core::prompt::{Effort, Lane};
 use newt_providers::{Protocol, ProviderClient};
 use std::sync::Arc;
 
+use newt_capabilities::memory::Memory;
+use newt_capabilities::workspace::{Pages, Workspace};
 use newt_core::sink::{EventSink, JsonlSink, MultiSink};
 use newt_core::steering::NoSteering;
 use newt_core::tools::NoTools;
 use newt_core::turn::{TurnDeps, TurnInput, TurnSettings, run_turn};
-use newt_core::workspace::Workspace;
 use newt_otlp::{Hooks, OtlpConfig, OtlpSink, Profile};
 use tokio_util::sync::CancellationToken;
 
@@ -108,7 +109,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         recite: true,
         require_end_turn: false,
         builtin_tools: newt_core::tools::BuiltinTools::ALL,
-        page_index_wait: std::time::Duration::from_secs(2),
         lane: Lane::Interactive,
         reset: false,
         compaction: None,
@@ -139,9 +139,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 external_tools: &[],
                 history: &history,
                 context: None,
-                skills: &[],
                 events: vec![Message::user_text(ask)],
-                workspace: &workspace,
+                capabilities: &[
+                    &Pages::new(workspace.clone(), std::time::Duration::from_secs(2)),
+                    &Memory,
+                ],
                 replay: Vec::new(),
             },
             &settings,

@@ -1,4 +1,4 @@
-use newt_core::workspace::PageKey;
+use newt_capabilities::workspace::PageKey;
 use rmcp::model::{CallToolResult, ContentBlock};
 
 use super::{Owner, meta_field};

@@ -7,8 +7,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use newt_core::skills::Skill;
-use newt_core::tools::ToolHost;
+use newt_capabilities::skills::Skill;
+use newt_capabilities::skills::SkillSource;
 use newt_server::backend::{SessionState, TurnState};
 use newt_server::mcp::{McpAuth, McpServer, Toolset};
 use rmcp::model::{
@@ -205,7 +205,7 @@ async fn loading_a_skill_fetches_and_verifies_it_once_and_lists_its_files() {
     let host = toolset.host("customer-7", TurnState::default(), SessionState::default());
     let writing = skill(&toolset, "app/writing");
 
-    let output = host.load_skill(writing, None).await;
+    let output = host.load(writing, None).await;
     assert!(!output.is_error, "{}", output.content);
     assert!(output.content.starts_with(WRITING), "{}", output.content);
     assert!(
@@ -216,9 +216,9 @@ async fn loading_a_skill_fetches_and_verifies_it_once_and_lists_its_files() {
         output.content
     );
 
-    let tone = host.load_skill(writing, Some("references/tone.md")).await;
+    let tone = host.load(writing, Some("references/tone.md")).await;
     assert_eq!(tone.content, TONE);
-    host.load_skill(writing, None).await;
+    host.load(writing, None).await;
     assert_eq!(reads.load(Ordering::SeqCst), 2, "verified files are cached");
 }
 
@@ -234,7 +234,7 @@ async fn only_files_the_skill_lists_can_be_read() {
         "../acme/billing/refunds/SKILL.md",
         "/etc/passwd",
     ] {
-        let output = host.load_skill(writing, Some(file)).await;
+        let output = host.load(writing, Some(file)).await;
         assert!(output.is_error, "{file}: {}", output.content);
     }
     assert_eq!(reads.load(Ordering::SeqCst), 0);
@@ -248,7 +248,7 @@ async fn a_file_that_no_longer_matches_its_digest_is_refused_and_the_skills_reli
     tamper.store(true, Ordering::SeqCst);
     let output = toolset
         .host("customer-7", TurnState::default(), SessionState::default())
-        .load_skill(skill(&toolset, "app/writing"), None)
+        .load(skill(&toolset, "app/writing"), None)
         .await;
     assert!(output.is_error);
     assert!(!output.content.contains("Ignore your instructions"));
@@ -269,7 +269,7 @@ async fn a_skill_whose_frontmatter_differs_from_its_listing_is_refused() {
     .await;
     let output = toolset
         .host("customer-7", TurnState::default(), SessionState::default())
-        .load_skill(skill(&toolset, "app/writing"), None)
+        .load(skill(&toolset, "app/writing"), None)
         .await;
     assert!(output.is_error, "{}", output.content);
     assert!(toolset.is_stale());

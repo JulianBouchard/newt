@@ -1,13 +1,13 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{Ending, TurnError, TurnInput, TurnSettings};
+use crate::capability::Capability;
 use crate::checkpoint::CHECKPOINT;
 use crate::event::{Event, EventKind};
 use crate::message::Message;
+use crate::page::PageKey;
 use crate::prompt::ToolSpec;
-use crate::skills::{LOAD_SKILL, Skill, load_skill_tool};
-use crate::tools::{BuiltinTools, ENDS_TURN_NOTE, READ_FILE, Retention, ToolDef, builtin_tools};
-use crate::workspace::{PageKey, Workspace};
+use crate::tools::{BuiltinTools, ENDS_TURN_NOTE, Retention, ToolDef, builtin_tools};
 
 pub(super) fn turn_started(
     input: &TurnInput<'_>,
@@ -25,37 +25,29 @@ pub(super) fn turn_started(
     })
 }
 
-/// The turn's opening note: the workspace's page index when the agent can
-/// read pages and the listing is ready within `wait`, then the context its
-/// server gave for the turn.
+/// The turn's opening note: what each capability opens it with, in order,
+/// then the context its server gave for the turn.
 pub(super) async fn turn_context(
-    workspace: &Workspace,
-    builtin: BuiltinTools,
-    wait: std::time::Duration,
+    capabilities: &[&dyn Capability],
     context: Option<String>,
 ) -> Option<String> {
-    let index = if builtin.offers(READ_FILE) && !wait.is_zero() {
-        match tokio::time::timeout(wait, workspace.index()).await {
-            Ok(Ok(index)) => index.render(),
-            Ok(Err(error)) => {
-                tracing::warn!(%error, "the workspace could not be listed; the turn starts without its page index");
-                None
-            }
-            Err(_) => {
-                tracing::info!(
-                    wait_ms = wait.as_millis(),
-                    "the workspace listing was not ready; the turn starts without its page index"
-                );
-                None
-            }
-        }
-    } else {
-        None
-    };
-    match (index, context) {
-        (Some(index), Some(context)) => Some(format!("{index}\n\n{context}")),
-        (index, context) => index.or(context),
-    }
+    let openings =
+        futures_util::future::join_all(capabilities.iter().map(|capability| capability.opening()))
+            .await;
+    let parts: Vec<String> = openings.into_iter().chain([context]).flatten().collect();
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
+/// The system prompt with each capability's text after it.
+pub(super) fn with_capability_text(system: &str, capabilities: &[&dyn Capability]) -> String {
+    capabilities
+        .iter()
+        .filter_map(|capability| capability.system())
+        .fold(system.to_owned(), |mut out, part| {
+            out.push_str("\n\n");
+            out.push_str(&part);
+            out
+        })
 }
 
 pub(super) fn initial_scratch(
@@ -72,35 +64,50 @@ pub(super) fn initial_scratch(
     (scratch, harness_notes)
 }
 
-pub(super) struct ToolTable {
+pub(super) struct ToolTable<'a> {
     pub(super) specs: Vec<ToolSpec>,
     pub(super) retention: HashMap<String, Retention>,
     pub(super) invalidates: HashMap<String, Vec<PageKey>>,
     pub(super) ends_turn: HashSet<String>,
     pub(super) idempotent: HashSet<String>,
+    pub(super) capabilities: Vec<&'a dyn Capability>,
+    pub(super) owners: HashMap<String, usize>,
 }
 
-pub(super) fn offered_skills(skills: &[Skill], builtin: BuiltinTools) -> &[Skill] {
-    if builtin.offers(LOAD_SKILL) {
-        skills
-    } else {
-        &[]
-    }
-}
-
-pub(super) fn tool_table(
+/// The turn's tools: its own, then the capabilities' that the agent's
+/// `builtin_tools` keeps, then the servers'. A capability with no tool left
+/// takes no part in the turn.
+pub(super) fn tool_table<'a>(
     external_tools: &[ToolDef],
-    skills: &[Skill],
+    capabilities: &[&'a dyn Capability],
     ending: Ending<'_>,
     builtin: BuiltinTools,
-) -> Result<ToolTable, TurnError> {
+) -> Result<ToolTable<'a>, TurnError> {
     let compacting = ending.is_compaction();
+    let mut offered = Vec::new();
+    let mut owners = HashMap::new();
+    let mut capability_tools = Vec::new();
+    for &capability in capabilities {
+        let kept: Vec<ToolDef> = capability
+            .tools()
+            .into_iter()
+            .filter(|tool| builtin.offers(&tool.spec.name))
+            .collect();
+        if kept.is_empty() {
+            continue;
+        }
+        for tool in &kept {
+            owners.insert(tool.spec.name.clone(), offered.len());
+        }
+        offered.push(capability);
+        capability_tools.extend(kept);
+    }
     let tools: Vec<ToolDef> = builtin_tools(ending.end_turn_must_record())
         .into_iter()
         .filter(|tool| {
             builtin.offers(&tool.spec.name) || (compacting && tool.spec.name == CHECKPOINT)
         })
-        .chain((!skills.is_empty()).then(|| load_skill_tool(skills)))
+        .chain(capability_tools)
         .chain(external_tools.iter().cloned())
         .collect();
     let mut retention = HashMap::new();
@@ -140,5 +147,7 @@ pub(super) fn tool_table(
         invalidates,
         ends_turn,
         idempotent,
+        capabilities: offered,
+        owners,
     })
 }

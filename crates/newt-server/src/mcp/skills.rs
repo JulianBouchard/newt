@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
-use newt_core::skills::Skill;
+use newt_capabilities::skills::Skill;
 use newt_core::tools::ToolOutput;
 use rmcp::model::{
     PaginatedRequestParams, ReadResourceRequestParams, ResourceContents, Skill as Entry,

@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use newt_core::workspace::Workspace;
+use newt_capabilities::workspace::Workspace;
 use newt_server::backend::StaticBackend;
 use newt_server::counters::Counter;
 use newt_server::runner::{Runner, RunnerConfig};
