@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use serde::Serialize;
 
-use crate::counters::{Counter, Counters};
+use crate::observe::counters::{Counter, Counters};
 
 /// A reading of the runner's turn slots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::events::Observers;
 use crate::live::Topics;
+use crate::observe::events::Observers;
 use crate::store::{LiveEvent, Store, live_topic};
 
 const LIVE_BUFFER: usize = 256;

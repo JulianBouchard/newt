@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use newt_core::journal::{Journal, JournalEntry};
-use newt_server::journal::TurnJournal;
+use newt_server::runner::journal::TurnJournal;
 use newt_server::store::{InboundEvent, Store};
 use serde_json::json;
 use sqlx::PgPool;

@@ -84,7 +84,7 @@ async fn a_nul_in_model_output_still_commits_the_turn(pool: PgPool) {
         )])),
         live,
         shutdown: CancellationToken::new(),
-        observers: newt_server::events::Observers::default(),
+        observers: newt_server::observe::events::Observers::default(),
         live_meta: Arc::default(),
         live_stream: Arc::new(["assistant".to_owned()].into()),
         metrics: Arc::default(),

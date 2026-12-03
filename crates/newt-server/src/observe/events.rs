@@ -10,7 +10,7 @@ use std::sync::Arc;
 use newt_core::event::Event;
 use newt_core::sink::EventSink;
 
-use crate::jsonl::{JsonlSink, LogLine};
+use crate::observe::jsonl::{JsonlSink, LogLine};
 use newt_otlp::OtlpSink;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;

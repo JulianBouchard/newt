@@ -98,7 +98,7 @@ async fn load_against_newt_completes_every_turn_without_a_real_model(pool: PgPoo
         tokens: Arc::new(HashMap::from([("assistant".to_owned(), TOKEN.to_owned())])),
         live,
         shutdown: CancellationToken::new(),
-        observers: newt_server::events::Observers::default(),
+        observers: newt_server::observe::events::Observers::default(),
         live_meta: Arc::default(),
         live_stream: Arc::default(),
         metrics: Arc::default(),

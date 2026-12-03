@@ -6,9 +6,9 @@ use std::time::{Duration, Instant};
 
 use newt_capabilities::workspace::Workspace;
 use newt_server::backend::StaticBackend;
-use newt_server::counters::Counter;
 use newt_server::http::{AppState, router};
 use newt_server::live::{Channel, Notification, Topics, spawn_listener};
+use newt_server::observe::counters::Counter;
 use newt_server::runner::{Runner, RunnerConfig};
 use newt_server::store::Store;
 use newt_server::testing::GatedModel;
@@ -71,7 +71,7 @@ async fn start(pool: &PgPool, lease_ttl: Duration, notifications: Notifications)
         )])),
         live: topics.clone(),
         shutdown: CancellationToken::new(),
-        observers: newt_server::events::Observers::default(),
+        observers: newt_server::observe::events::Observers::default(),
         live_meta: Arc::default(),
         live_stream: Arc::default(),
         metrics: runner.metrics(),

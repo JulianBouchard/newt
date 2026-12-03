@@ -18,10 +18,10 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
 use self::error::{ApiError, json_errors};
-use crate::counters::Counter;
-use crate::events::{Observers, ServerEventKind};
 use crate::live::{Channel, Topics, Watch};
-use crate::metrics::Metrics;
+use crate::observe::counters::Counter;
+use crate::observe::events::{Observers, ServerEventKind};
+use crate::observe::metrics::Metrics;
 use crate::store::cancel::CancelRequest;
 use crate::store::retention::Deleted;
 use crate::store::{AcceptError, Accepted, InboundEvent, LiveEvent, Store, live_topic};

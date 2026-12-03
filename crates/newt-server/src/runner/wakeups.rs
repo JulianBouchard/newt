@@ -8,8 +8,8 @@ use newt_core::provider::Model;
 use tokio::sync::broadcast;
 
 use crate::backend::Backend;
-use crate::counters::Counter;
-use crate::events::{ServerEventKind, WakeSource};
+use crate::observe::counters::Counter;
+use crate::observe::events::{ServerEventKind, WakeSource};
 
 struct InFlight<'a, B, M> {
     inner: &'a Inner<B, M>,
@@ -18,7 +18,7 @@ struct InFlight<'a, B, M> {
 
 impl<B, M> Drop for InFlight<'_, B, M> {
     fn drop(&mut self) {
-        self.inner.running().remove(&self.session);
+        self.inner.slots.running().remove(&self.session);
     }
 }
 
@@ -32,11 +32,11 @@ impl<B: Backend, M: Model + 'static> Runner<B, M> {
             return false;
         }
         let session = (agent.to_owned(), key.to_owned());
-        if !self.inner.running().insert(session.clone()) {
+        if !self.inner.slots.running().insert(session.clone()) {
             return false;
         }
         if self.inner.metrics.load().waiting >= self.inner.config.max_waiting {
-            self.inner.running().remove(&session);
+            self.inner.slots.running().remove(&session);
             self.inner.metrics.count(Counter::WakesDropped);
             return false;
         }
@@ -59,17 +59,17 @@ impl<B: Backend, M: Model + 'static> Runner<B, M> {
                 }
             };
             let _background = match lane {
-                Lane::Background => match inner.background.acquire().await {
+                Lane::Background => match inner.slots.background.acquire().await {
                     Ok(permit) => Some(permit),
                     Err(_) => return,
                 },
                 Lane::Interactive => None,
             };
-            let Ok(_permit) = inner.sessions.acquire().await else {
+            let Ok(_permit) = inner.slots.all.acquire().await else {
                 return;
             };
             let _running = waiting.got_slot();
-            let run = crate::turn_runner::run_session(&inner, &session.0, &session.1);
+            let run = crate::runner::turn::run_session(&inner, &session.0, &session.1);
             match AssertUnwindSafe(run).catch_unwind().await {
                 Ok(Ok(())) => {}
                 Ok(Err(error)) => {
@@ -166,7 +166,7 @@ impl<B: Backend, M: Model + 'static> Runner<B, M> {
         }
         let pool = self.inner.store.pool();
         self.inner.emit(ServerEventKind::RunnerSample {
-            running: self.inner.running().len(),
+            running: self.inner.slots.running().len(),
             pool_size: pool.size(),
             pool_idle: pool.num_idle(),
             sweep_ms: elapsed_ms(started),

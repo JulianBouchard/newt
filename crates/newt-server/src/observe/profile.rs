@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 use newt_core::event::{Event, EventKind};
 use time::OffsetDateTime;
 
-use crate::events::{Record, ServerEvent, ServerEventKind, WakeSource};
+use crate::observe::events::{Record, ServerEvent, ServerEventKind, WakeSource};
 
 #[derive(Debug, Default, Clone)]
 struct Waiting {

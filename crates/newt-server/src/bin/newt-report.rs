@@ -4,8 +4,8 @@ use std::io::{BufRead, BufReader, Write};
 use anyhow::Context;
 use newt_core::event::{Event, EventKind};
 use newt_core::provider::{CallTiming, Usage};
-use newt_server::cache_card::{CacheCard, Prices};
-use newt_server::events::{Record, ServerEvent, ServerEventKind};
+use newt_server::observe::cache_card::{CacheCard, Prices};
+use newt_server::observe::events::{Record, ServerEvent, ServerEventKind};
 use time::OffsetDateTime;
 
 /// Providers keep an idle cached prefix for about five minutes.
@@ -71,7 +71,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
     let path = path.context(USAGE)?;
-    let mut profile = newt_server::profile::Profile::default();
+    let mut profile = newt_server::observe::profile::Profile::default();
     let mut card = CacheCard::new(ttl);
     let file = std::fs::File::open(&path).with_context(|| format!("opening {path}"))?;
     let mut turns: Vec<TurnReport> = Vec::new();

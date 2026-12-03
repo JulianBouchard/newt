@@ -6,7 +6,7 @@ use newt_core::event::{Event, EventKind};
 use newt_core::message::{Message, Part, Role};
 use newt_core::prompt::{Prompt, ToolSpec};
 use newt_core::provider::{CallTiming, StopReason, Usage};
-use newt_server::cache_card::{CacheCard, Cause, Prices};
+use newt_server::observe::cache_card::{CacheCard, Cause, Prices};
 use serde_json::json;
 use time::{Duration, OffsetDateTime};
 

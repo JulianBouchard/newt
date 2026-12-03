@@ -7,25 +7,11 @@
 //! configuration and design.
 
 pub mod backend;
-pub mod cache_card;
-pub mod cache_keys;
-pub mod cancel;
-pub mod capabilities;
-mod compaction;
-pub mod counters;
-pub mod events;
-pub mod failures;
 pub mod http;
-pub mod journal;
-pub mod jsonl;
 pub mod live;
-pub mod metrics;
-pub mod profile;
+pub mod observe;
 pub mod replay;
 pub mod runner;
 pub mod sessions;
-pub mod sinks;
-pub mod steering;
 pub mod store;
 pub mod testing;
-mod turn_runner;

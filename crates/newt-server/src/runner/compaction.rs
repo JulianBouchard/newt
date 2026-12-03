@@ -8,7 +8,7 @@ use newt_core::steering::NoSteering;
 use newt_core::turn::{Compaction, TurnDeps, TurnInput, run_turn};
 
 use crate::backend::{Backend, Prepared};
-use crate::events::ServerEventKind;
+use crate::observe::events::ServerEventKind;
 use crate::runner::Inner;
 use crate::sessions::{CommitError, Lease};
 use crate::store::checkpoints::LiveRow;
@@ -34,7 +34,7 @@ pub(crate) async fn compact_if_over_budget<B: Backend, M: Model>(
     let turn_id = uuid::Uuid::now_v7().to_string();
     let session = format!("{}/{}", lease.agent, lease.key);
     let cancel = inner.turns.child_token();
-    let sink: &dyn EventSink = &inner.observers;
+    let sink: &dyn EventSink = &inner.hooks.observers;
     tracing::info!(agent = %lease.agent, key = %lease.key, tokens_before, budget, "compacting session history");
     let capabilities = prepared.capabilities();
     let result = run_turn(
@@ -43,7 +43,7 @@ pub(crate) async fn compact_if_over_budget<B: Backend, M: Model>(
             host: &prepared.host,
             steering: &NoSteering,
             journal: &NoJournal,
-            history: &*inner.history,
+            history: &*inner.hooks.history,
             sink,
             cancel: &cancel,
         },

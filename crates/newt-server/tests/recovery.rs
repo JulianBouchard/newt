@@ -226,7 +226,7 @@ fn runner(
         max_sessions: 8,
         reserved_interactive: 2,
         max_waiting: 64,
-        cache_key_buckets: newt_server::cache_keys::Buckets::Fixed(1),
+        cache_key_buckets: newt_server::runner::cache_keys::Buckets::Fixed(1),
         retention: newt_server::store::retention::Retention::default(),
     })
     .build()

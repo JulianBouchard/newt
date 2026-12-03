@@ -20,7 +20,7 @@ fn state(pool: PgPool, cap: usize) -> AppState {
         )])),
         live: Topics::default(),
         shutdown: CancellationToken::new(),
-        observers: newt_server::events::Observers::default(),
+        observers: newt_server::observe::events::Observers::default(),
         live_meta: Arc::default(),
         live_stream: Arc::default(),
         metrics: Arc::default(),

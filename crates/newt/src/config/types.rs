@@ -1,4 +1,4 @@
-use newt_server::cache_keys::Buckets;
+use newt_server::runner::cache_keys::Buckets;
 use serde::Deserialize;
 use std::net::SocketAddr;
 use std::path::PathBuf;

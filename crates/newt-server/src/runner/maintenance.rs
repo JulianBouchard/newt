@@ -103,7 +103,7 @@ impl<B: Backend, M: Model + 'static> Runner<B, M> {
     }
 
     pub(super) async fn heartbeat(&self) {
-        let running: Vec<Session> = self.inner.running().iter().cloned().collect();
+        let running: Vec<Session> = self.inner.slots.running().iter().cloned().collect();
         if running.is_empty() {
             return;
         }

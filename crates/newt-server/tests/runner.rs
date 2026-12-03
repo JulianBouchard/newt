@@ -11,9 +11,9 @@ use newt_core::provider::{
     CallTiming, Model, ModelResponse, ProviderError, StopReason, StreamEvent, Usage,
 };
 use newt_server::backend::StaticBackend;
-use newt_server::failures::{AfterFailure, FailedTurn, FailurePolicy, GiveUpAfter};
 use newt_server::http::{AppState, router};
 use newt_server::live::{Topics, spawn_listener};
+use newt_server::runner::failures::{AfterFailure, FailedTurn, FailurePolicy, GiveUpAfter};
 use newt_server::runner::{Runner, RunnerConfig};
 use newt_server::store::{InboundEvent, SessionStatus, Store};
 use serde_json::{Value, json};
@@ -85,7 +85,7 @@ fn fast() -> RunnerConfig {
         max_sessions: 8,
         reserved_interactive: 2,
         max_waiting: 64,
-        cache_key_buckets: newt_server::cache_keys::Buckets::Fixed(1),
+        cache_key_buckets: newt_server::runner::cache_keys::Buckets::Fixed(1),
         retention: newt_server::store::retention::Retention::default(),
     }
 }
@@ -172,7 +172,7 @@ async fn a_posted_event_runs_a_turn_and_commits_it(pool: PgPool) {
         )])),
         live,
         shutdown: CancellationToken::new(),
-        observers: newt_server::events::Observers::default(),
+        observers: newt_server::observe::events::Observers::default(),
         live_meta: Arc::default(),
         live_stream: Arc::default(),
         metrics: Arc::default(),
@@ -716,8 +716,8 @@ impl newt_core::sink::EventSink for Recorder {
     }
 }
 
-impl newt_server::events::Observer for Recorder {
-    fn server(&self, event: &newt_server::events::ServerEvent) {
+impl newt_server::observe::events::Observer for Recorder {
+    fn server(&self, event: &newt_server::observe::events::ServerEvent) {
         let kind = serde_json::to_value(&event.kind).unwrap();
         self.0
             .lock()

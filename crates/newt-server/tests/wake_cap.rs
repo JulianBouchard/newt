@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use newt_capabilities::workspace::Workspace;
 use newt_server::backend::StaticBackend;
-use newt_server::counters::Counter;
+use newt_server::observe::counters::Counter;
 use newt_server::runner::{Runner, RunnerConfig};
 use newt_server::store::{InboundEvent, Store};
 use newt_server::testing::GatedModel;

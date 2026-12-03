@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use crate::metrics::Load;
+use crate::observe::metrics::Load;
 
 /// Something that happened that `/metrics` counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

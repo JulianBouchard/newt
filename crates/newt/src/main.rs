@@ -14,11 +14,11 @@ use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
 
 use newt_mcp::home::{HomeBackend, HomeServer};
-use newt_server::events::{Record, ServerEvent, ServerEventKind};
-use newt_server::failures::GiveUpAfter;
 use newt_server::http::{self, AppState};
-use newt_server::jsonl::JsonlSink;
 use newt_server::live;
+use newt_server::observe::events::{Record, ServerEvent, ServerEventKind};
+use newt_server::observe::jsonl::JsonlSink;
+use newt_server::runner::failures::GiveUpAfter;
 use newt_server::runner::{Runner, RunnerConfig};
 use newt_server::store::Store;
 use newt_server::store::db;

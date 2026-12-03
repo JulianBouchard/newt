@@ -4,14 +4,14 @@ mod preparation;
 use std::panic::AssertUnwindSafe;
 
 use crate::backend::Backend;
-use crate::counters::Counter;
-use crate::events::ServerEventKind;
-use crate::journal::TurnJournal;
 use crate::live::{Channel, Watch};
+use crate::observe::counters::Counter;
+use crate::observe::events::ServerEventKind;
+use crate::runner::journal::TurnJournal;
+use crate::runner::sinks::{LiveSink, TeeSink};
+use crate::runner::steering::SessionSteering;
 use crate::runner::{Inner, elapsed_ms};
 use crate::sessions::Lease;
-use crate::sinks::{LiveSink, TeeSink};
-use crate::steering::SessionSteering;
 use crate::store::live_topic;
 use crate::store::turn_start::NextTurn;
 use ending::{Ending, finish_turn};
@@ -185,7 +185,7 @@ async fn run_one_turn<B: Backend, M: Model>(
 
     let kept: &dyn newt_core::commit::HistoryPolicy = match prepared.settings.history {
         Some(kept) => kept.policy(),
-        None => &*inner.history,
+        None => &*inner.hooks.history,
     };
     inner.metrics.count(Counter::TurnsStarted);
     let capabilities = prepared.capabilities();
@@ -198,7 +198,7 @@ async fn run_one_turn<B: Backend, M: Model>(
             history: kept,
             sink: &TeeSink {
                 live: &live,
-                observers: &inner.observers,
+                observers: &inner.hooks.observers,
                 on_model_call: Some(&count_model_call),
             },
             cancel: &turn_cancel,
@@ -226,7 +226,7 @@ async fn run_one_turn<B: Backend, M: Model>(
     let ending = Ending::of(lease, plan.state, &prepared, reset);
     let committed = finish_turn(inner, lease, plan.turn_id, consumed, result, ending).await?;
     if committed {
-        crate::compaction::compact_if_over_budget(inner, lease, &prepared).await?;
+        crate::runner::compaction::compact_if_over_budget(inner, lease, &prepared).await?;
     }
     Ok(committed)
 }

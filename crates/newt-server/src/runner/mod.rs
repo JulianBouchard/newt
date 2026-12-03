@@ -1,4 +1,17 @@
+//! Runs sessions: wakes them from the inbox, leases them, runs their turns
+//! (`turn`) with the agent's backend, and keeps the background work going
+//! (lease renewal, turn-end callbacks, retention, compaction).
+
+pub mod cache_keys;
+pub mod cancel;
+pub mod capabilities;
+mod compaction;
+pub mod failures;
+pub mod journal;
 mod maintenance;
+pub mod sinks;
+pub mod steering;
+mod turn;
 mod wakeups;
 
 use std::collections::HashSet;
@@ -11,12 +24,12 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::backend::Backend;
-use crate::cache_keys::{Buckets, CacheKeys};
-use crate::cancel::RunningTurns;
-use crate::events::{Observer, Observers, ServerEventKind};
-use crate::failures::{FailurePolicy, GiveUpAfter};
 use crate::live::Topics;
-use crate::metrics::Metrics;
+use crate::observe::events::{Observer, Observers, ServerEventKind};
+use crate::observe::metrics::Metrics;
+use crate::runner::cache_keys::{Buckets, CacheKeys};
+use crate::runner::cancel::RunningTurns;
+use crate::runner::failures::{FailurePolicy, GiveUpAfter};
 use crate::store::Store;
 use crate::store::retention::Retention;
 use newt_core::commit::{HistoryPolicy, Retained};
@@ -105,14 +118,10 @@ pub(crate) struct Inner<B, M> {
     pub(crate) owner: String,
     pub(crate) config: RunnerConfig,
     pub(crate) cache_keys: CacheKeys,
-    pub(crate) observers: Observers,
-    pub(crate) history: Arc<dyn HistoryPolicy>,
-    pub(crate) failures: Arc<dyn FailurePolicy>,
+    pub(crate) hooks: Hooks,
     pub(crate) notifications: Topics,
     pub(crate) live_stream: HashSet<String>,
-    in_flight: Mutex<HashSet<Session>>,
-    sessions: Semaphore,
-    background: Semaphore,
+    slots: Slots,
     tasks: TaskTracker,
     pub(crate) stopping: CancellationToken,
     pub(crate) turns: CancellationToken,
@@ -127,22 +136,47 @@ pub(crate) fn elapsed_ms(started: std::time::Instant) -> u64 {
 
 impl<B, M> Inner<B, M> {
     pub(crate) fn emit(&self, kind: ServerEventKind) {
-        self.observers.server(kind);
+        self.hooks.observers.server(kind);
+    }
+}
+
+/// What a runner tells and asks as it works: the observers told every
+/// event, what of a turn becomes history, and what happens to a failed turn.
+#[derive(Clone)]
+pub(crate) struct Hooks {
+    pub(crate) observers: Observers,
+    pub(crate) history: Arc<dyn HistoryPolicy>,
+    pub(crate) failures: Arc<dyn FailurePolicy>,
+}
+
+/// The sessions running on this instance and the slots their turns take:
+/// any turn takes one of `all`, a background turn one of `background` too.
+struct Slots {
+    running: Mutex<HashSet<Session>>,
+    all: Semaphore,
+    background: Semaphore,
+}
+
+impl Slots {
+    fn new(config: RunnerConfig) -> Self {
+        Self {
+            running: Mutex::new(HashSet::new()),
+            all: Semaphore::new(config.max_sessions.max(1)),
+            background: Semaphore::new(
+                config
+                    .max_sessions
+                    .saturating_sub(config.reserved_interactive)
+                    .max(1),
+            ),
+        }
     }
 
     fn running(&self) -> MutexGuard<'_, HashSet<Session>> {
-        match self.in_flight.lock() {
+        match self.running.lock() {
             Ok(running) => running,
             Err(poisoned) => poisoned.into_inner(),
         }
     }
-}
-
-fn background_slots(config: RunnerConfig) -> usize {
-    config
-        .max_sessions
-        .saturating_sub(config.reserved_interactive)
-        .max(1)
 }
 
 /// A [`Runner`] being built: see [`Runner::builder`].
@@ -151,9 +185,7 @@ pub struct RunnerBuilder<B, M> {
     backend: B,
     model: M,
     config: RunnerConfig,
-    observers: Observers,
-    history: Arc<dyn HistoryPolicy>,
-    failures: Arc<dyn FailurePolicy>,
+    hooks: Hooks,
     notifications: Topics,
     live_stream: HashSet<String>,
 }
@@ -162,7 +194,7 @@ impl<B, M> std::fmt::Debug for RunnerBuilder<B, M> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("RunnerBuilder")
-            .field("observers", &self.observers)
+            .field("observers", &self.hooks.observers)
             .finish_non_exhaustive()
     }
 }
@@ -177,14 +209,14 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
     /// Adds an observer, told every turn and server event.
     #[must_use]
     pub fn observe(mut self, observer: impl Observer + 'static) -> Self {
-        self.observers.push(Arc::new(observer));
+        self.hooks.observers.push(Arc::new(observer));
         self
     }
 
     /// What of each turn becomes history; [`Retained`] unless set.
     #[must_use]
     pub fn history(mut self, policy: impl HistoryPolicy + 'static) -> Self {
-        self.history = Arc::new(policy);
+        self.hooks.history = Arc::new(policy);
         self
     }
 
@@ -192,7 +224,7 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
     /// [`GiveUpAfter`] five attempts unless set.
     #[must_use]
     pub fn failures(mut self, policy: impl FailurePolicy + 'static) -> Self {
-        self.failures = Arc::new(policy);
+        self.hooks.failures = Arc::new(policy);
         self
     }
 
@@ -216,9 +248,7 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
             backend,
             model,
             config,
-            observers,
-            history,
-            failures,
+            hooks,
             notifications,
             live_stream,
         } = self;
@@ -236,14 +266,10 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
                 owner,
                 config,
                 cache_keys: CacheKeys::new(config.cache_key_buckets),
-                observers,
-                history,
-                failures,
+                hooks,
                 notifications,
                 live_stream,
-                in_flight: Mutex::new(HashSet::new()),
-                sessions: Semaphore::new(config.max_sessions.max(1)),
-                background: Semaphore::new(background_slots(config)),
+                slots: Slots::new(config),
                 tasks: TaskTracker::new(),
                 stopping: CancellationToken::new(),
                 turns: CancellationToken::new(),
@@ -264,9 +290,11 @@ impl<B: Backend, M: Model + 'static> Runner<B, M> {
             backend,
             model,
             config: RunnerConfig::default(),
-            observers: Observers::default(),
-            history: Arc::new(Retained),
-            failures: Arc::new(GiveUpAfter::default()),
+            hooks: Hooks {
+                observers: Observers::default(),
+                history: Arc::new(Retained),
+                failures: Arc::new(GiveUpAfter::default()),
+            },
             notifications: Topics::default(),
             live_stream: HashSet::new(),
         }
@@ -275,7 +303,7 @@ impl<B: Backend, M: Model + 'static> Runner<B, M> {
     /// The observers the runner tells about its events, for the HTTP API
     /// to tell about the events it accepts.
     pub fn observers(&self) -> Observers {
-        self.inner.observers.clone()
+        self.inner.hooks.observers.clone()
     }
 
     /// The load figures this runner keeps, for `/healthz` and `/metrics`.
@@ -314,7 +342,7 @@ impl<B: Backend, M: Model + 'static> Runner<B, M> {
     }
 
     pub async fn idle(&self) {
-        while !self.inner.running().is_empty() {
+        while !self.inner.slots.running().is_empty() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }

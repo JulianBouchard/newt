@@ -1,9 +1,9 @@
 use super::preparation::TurnPlan;
 use super::retry_later;
 use crate::backend::{Backend, Prepared, SessionState, TurnEvent, TurnState};
-use crate::counters::Counter;
-use crate::events::ServerEventKind;
-use crate::failures::{AfterFailure, FailedTurn};
+use crate::observe::counters::Counter;
+use crate::observe::events::ServerEventKind;
+use crate::runner::failures::{AfterFailure, FailedTurn};
 use crate::runner::{Inner, elapsed_ms};
 use crate::sessions::{CommitError, Lease, PendingEvent, TurnCommit};
 use newt_core::message::Message;
@@ -204,7 +204,7 @@ pub(super) async fn finish_turn<B: Backend, M: Model>(
     } else {
         inner.store.failed_attempts(lease).await? + 1
     };
-    let decision = inner.failures.on_failure(&FailedTurn {
+    let decision = inner.hooks.failures.on_failure(&FailedTurn {
         agent: &lease.agent,
         session: &lease.key,
         error: &error,
@@ -244,7 +244,7 @@ pub(super) async fn given_up_before_running<B: Backend, M: Model>(
         return Ok(false);
     }
     let interrupted = TurnError::Interrupted;
-    let AfterFailure::DeadLetter { reason } = inner.failures.on_failure(&FailedTurn {
+    let AfterFailure::DeadLetter { reason } = inner.hooks.failures.on_failure(&FailedTurn {
         agent: &lease.agent,
         session: &lease.key,
         error: &interrupted,
