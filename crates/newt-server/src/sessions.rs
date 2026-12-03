@@ -1,12 +1,8 @@
-mod commit;
-mod leases;
-mod turn_ends;
-
-pub(crate) use commit::{fence, insert_history};
+//! A session's lease, its inbox events and what a turn commits: the types
+//! the runner and the store share.
 
 use std::future::Future;
 use std::pin::Pin;
-use std::time::Duration;
 
 use newt_core::message::Message;
 use serde_json::Value;
@@ -69,7 +65,3 @@ pub enum CommitError {
 }
 
 pub type Owned<T, E = sqlx::Error> = Pin<Box<dyn Future<Output = Result<T, E>> + Send + 'static>>;
-
-fn seconds(duration: Duration) -> f64 {
-    duration.as_secs_f64()
-}

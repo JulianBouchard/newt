@@ -24,7 +24,7 @@ const fn default_max_connections() -> u32 {
 }
 
 #[cfg(feature = "embedded-postgres")]
-type Server = crate::embedded::Embedded;
+type Server = crate::store::embedded::Embedded;
 #[cfg(not(feature = "embedded-postgres"))]
 type Server = std::convert::Infallible;
 
@@ -82,7 +82,7 @@ pub async fn connect_and_migrate(config: &Database) -> anyhow::Result<Connected>
 
 #[cfg(feature = "embedded-postgres")]
 async fn start_embedded(dir: &std::path::Path) -> anyhow::Result<(Server, String)> {
-    crate::embedded::Embedded::start(dir).await
+    crate::store::embedded::Embedded::start(dir).await
 }
 
 #[cfg(not(feature = "embedded-postgres"))]

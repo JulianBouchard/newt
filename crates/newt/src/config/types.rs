@@ -31,7 +31,7 @@ pub struct Listen {
     pub listen: SocketAddr,
 }
 
-pub use newt_server::db::Database;
+pub use newt_server::store::db::Database;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -119,11 +119,11 @@ impl Default for RetentionDays {
 
 impl RetentionDays {
     #[must_use]
-    pub fn retention(&self) -> newt_server::retention::Retention {
+    pub fn retention(&self) -> newt_server::store::retention::Retention {
         let days = |count: u32| {
             (count > 0).then(|| std::time::Duration::from_secs(u64::from(count) * 86_400))
         };
-        newt_server::retention::Retention {
+        newt_server::store::retention::Retention {
             inbox: days(self.inbox_days),
             live: days(self.live_days),
         }

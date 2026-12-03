@@ -18,12 +18,12 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
 use self::error::{ApiError, json_errors};
-use crate::cancel::CancelRequest;
 use crate::counters::Counter;
 use crate::events::{Observers, ServerEventKind};
 use crate::live::{Channel, Topics, Watch};
 use crate::metrics::Metrics;
-use crate::retention::Deleted;
+use crate::store::cancel::CancelRequest;
+use crate::store::retention::Deleted;
 use crate::store::{AcceptError, Accepted, InboundEvent, LiveEvent, Store, live_topic};
 
 mod chat;
@@ -124,8 +124,8 @@ fn authorize(
 }
 
 async fn healthz(State(state): State<AppState>) -> Response {
-    let ready = match sqlx::query("select 1").execute(state.store.pool()).await {
-        Ok(_) => true,
+    let ready = match state.store.ping().await {
+        Ok(()) => true,
         Err(error) => {
             tracing::error!(%error, "health check could not reach postgres");
             false

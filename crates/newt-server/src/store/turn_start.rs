@@ -8,9 +8,9 @@ use newt_core::message::Message;
 use serde_json::{Value, json};
 use sqlx::types::Json;
 
-use crate::journal_store::{JournalRow, OpenTurn, open_turn_from};
 use crate::sessions::{Lease, Owned, PendingEvent};
-use crate::store::{Store, timed_connection};
+use crate::store::journal::{JournalRow, OpenTurn, open_turn_from};
+use crate::store::{Store, seconds, timed_connection};
 
 #[derive(Debug)]
 pub enum NextTurn {
@@ -122,10 +122,6 @@ fn next_turn_from(
             .collect(),
         state,
     })
-}
-
-fn seconds(duration: Duration) -> f64 {
-    duration.as_secs_f64()
 }
 
 impl Store {

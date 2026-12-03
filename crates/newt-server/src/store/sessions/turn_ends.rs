@@ -1,4 +1,4 @@
-use super::{Lease, Owned, TurnEnd};
+use crate::sessions::{Lease, Owned, TurnEnd};
 
 use serde_json::Value;
 use sqlx::types::Json;

@@ -3,8 +3,9 @@ use newt_core::message::Message;
 use sqlx::PgConnection;
 use sqlx::types::Json;
 
-use crate::sessions::{CommitError, Lease, Owned, fence, insert_history};
+use crate::sessions::{CommitError, Lease, Owned};
 use crate::store::Store;
+use crate::store::{fence, insert_history};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiveRow {
@@ -146,31 +147,6 @@ impl Store {
     }
 }
 
-pub fn tail_cut(rows: &[LiveRow], tail_budget: i64) -> Option<i64> {
-    let mut tail_tokens = 0;
-    let mut tail_start = rows.len();
-    let mut index = rows.len();
-    while index > 0 {
-        let turn = &rows[index - 1].turn_id;
-        let mut start = index;
-        let mut turn_tokens = 0;
-        while start > 0 && rows[start - 1].turn_id == *turn {
-            start -= 1;
-            turn_tokens += rows[start].tokens;
-        }
-        if tail_tokens + turn_tokens > tail_budget {
-            break;
-        }
-        tail_tokens += turn_tokens;
-        tail_start = start;
-        index = start;
-    }
-    tail_start
-        .checked_sub(1)
-        .and_then(|last_compacted| rows.get(last_compacted))
-        .map(|row| row.seq)
-}
-
 const HISTORY: &str = "with latest as ( \
        select through_seq, nullif(summary, '') as summary from checkpoints \
        where agent = $1 and key = $2 order by through_seq desc limit 1) \
@@ -194,38 +170,4 @@ pub(crate) async fn history_on(
     }
     history.extend(messages);
     Ok(history)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn rows(turns: &[(&str, i64)]) -> Vec<LiveRow> {
-        turns
-            .iter()
-            .enumerate()
-            .map(|(seq, (turn_id, tokens))| LiveRow {
-                seq: i64::try_from(seq).unwrap_or_default() + 10,
-                turn_id: (*turn_id).to_owned(),
-                tokens: *tokens,
-            })
-            .collect()
-    }
-
-    #[test]
-    fn the_tail_keeps_whole_recent_turns_within_its_budget() {
-        let history = rows(&[("a", 50), ("a", 50), ("b", 30), ("b", 30), ("c", 40)]);
-        assert_eq!(tail_cut(&history, 100), Some(11), "turns b and c stay");
-        assert_eq!(tail_cut(&history, 50), Some(13), "only turn c fits");
-        assert_eq!(
-            tail_cut(&history, 10),
-            Some(14),
-            "nothing fits, all is compacted"
-        );
-        assert_eq!(
-            tail_cut(&history, 1000),
-            None,
-            "everything fits, nothing to compact"
-        );
-    }
 }

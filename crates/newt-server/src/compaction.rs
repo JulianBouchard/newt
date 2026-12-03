@@ -8,10 +8,10 @@ use newt_core::steering::NoSteering;
 use newt_core::turn::{Compaction, TurnDeps, TurnInput, run_turn};
 
 use crate::backend::{Backend, Prepared};
-use crate::checkpoints::tail_cut;
 use crate::events::ServerEventKind;
 use crate::runner::Inner;
 use crate::sessions::{CommitError, Lease};
+use crate::store::checkpoints::LiveRow;
 
 const COMPACTION_RETRY_BASE: Duration = Duration::from_mins(10);
 
@@ -112,4 +112,66 @@ async fn compaction_failed<B: Backend, M: Model>(
         .await?;
     tracing::error!(%error, failures, agent = %lease.agent, key = %lease.key, "compaction failed; history stays as it is and compaction waits before trying again");
     Ok(())
+}
+
+/// The last history row to compact so the turns after it fit in
+/// `tail_budget` tokens, whole turns only; `None` when everything fits.
+fn tail_cut(rows: &[LiveRow], tail_budget: i64) -> Option<i64> {
+    let mut tail_tokens = 0;
+    let mut tail_start = rows.len();
+    let mut index = rows.len();
+    while index > 0 {
+        let turn = &rows[index - 1].turn_id;
+        let mut start = index;
+        let mut turn_tokens = 0;
+        while start > 0 && rows[start - 1].turn_id == *turn {
+            start -= 1;
+            turn_tokens += rows[start].tokens;
+        }
+        if tail_tokens + turn_tokens > tail_budget {
+            break;
+        }
+        tail_tokens += turn_tokens;
+        tail_start = start;
+        index = start;
+    }
+    tail_start
+        .checked_sub(1)
+        .and_then(|last_compacted| rows.get(last_compacted))
+        .map(|row| row.seq)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::checkpoints::LiveRow;
+
+    fn rows(turns: &[(&str, i64)]) -> Vec<LiveRow> {
+        turns
+            .iter()
+            .enumerate()
+            .map(|(seq, (turn_id, tokens))| LiveRow {
+                seq: i64::try_from(seq).unwrap_or_default() + 10,
+                turn_id: (*turn_id).to_owned(),
+                tokens: *tokens,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_tail_keeps_whole_recent_turns_within_its_budget() {
+        let history = rows(&[("a", 50), ("a", 50), ("b", 30), ("b", 30), ("c", 40)]);
+        assert_eq!(tail_cut(&history, 100), Some(11), "turns b and c stay");
+        assert_eq!(tail_cut(&history, 50), Some(13), "only turn c fits");
+        assert_eq!(
+            tail_cut(&history, 10),
+            Some(14),
+            "nothing fits, all is compacted"
+        );
+        assert_eq!(
+            tail_cut(&history, 1000),
+            None,
+            "everything fits, nothing to compact"
+        );
+    }
 }

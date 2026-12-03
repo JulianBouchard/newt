@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{ApiError, AppState, authorize, input};
-use crate::fork::{Fork, ForkError};
+use crate::store::fork::{Fork, ForkError};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,7 +27,7 @@ pub(super) async fn history(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     authorize(&state, &agent, &key, &headers)?;
-    let entries = crate::fork::history(state.store.pool(), &agent, &key)
+    let entries = crate::store::fork::history(state.store.pool(), &agent, &key)
         .await?
         .ok_or(ApiError::NotFound)?;
     Ok(Json(json!({ "entries": entries })).into_response())
@@ -47,7 +47,7 @@ pub(super) async fn fork(
     if let Some(turn) = &request.through_turn {
         input::no_nul(turn)?;
     }
-    let copied = crate::fork::fork(
+    let copied = crate::store::fork::fork(
         state.store.pool(),
         Fork {
             agent: &agent,

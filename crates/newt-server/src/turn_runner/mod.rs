@@ -13,7 +13,7 @@ use crate::sessions::Lease;
 use crate::sinks::{LiveSink, TeeSink};
 use crate::steering::SessionSteering;
 use crate::store::live_topic;
-use crate::turn_start::NextTurn;
+use crate::store::turn_start::NextTurn;
 use ending::{Ending, finish_turn};
 use futures_util::FutureExt;
 use newt_core::journal::{Journal, JournalEntry};

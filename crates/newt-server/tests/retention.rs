@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use newt_server::http::{AppState, router};
 use newt_server::live::spawn_listener;
-use newt_server::retention::{Pruned, Retention};
+use newt_server::store::retention::{Pruned, Retention};
 use newt_server::store::{InboundEvent, Store};
 use sqlx::PgPool;
 

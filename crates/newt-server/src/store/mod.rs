@@ -1,6 +1,19 @@
 mod accept;
+pub mod cancel;
+pub mod checkpoints;
+pub mod db;
+#[cfg(feature = "embedded-postgres")]
+pub mod embedded;
 mod events;
+pub mod fork;
+pub mod journal;
 mod live_feed;
+pub(crate) mod notify;
+pub mod retention;
+mod sessions;
+pub mod turn_start;
+
+pub(crate) use sessions::{fence, insert_history};
 
 pub use accept::LiveDetail;
 pub use events::{
@@ -59,6 +72,14 @@ impl Store {
         i64::try_from(cap).unwrap_or(i64::MAX)
     }
 
+    /// Whether the database answers.
+    pub async fn ping(&self) -> Result<(), sqlx::Error> {
+        sqlx::query("select 1")
+            .execute(&self.pool)
+            .await
+            .map(|_| ())
+    }
+
     pub fn pool(&self) -> &PgPool {
         &self.pool
     }
@@ -115,4 +136,8 @@ pub async fn timed_connection(
     let connection = pool.acquire().await?;
     let waited = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     Ok((connection, waited))
+}
+
+pub(crate) fn seconds(duration: std::time::Duration) -> f64 {
+    duration.as_secs_f64()
 }

@@ -18,9 +18,10 @@ use newt_server::events::{Record, ServerEvent, ServerEventKind};
 use newt_server::failures::GiveUpAfter;
 use newt_server::http::{self, AppState};
 use newt_server::jsonl::JsonlSink;
+use newt_server::live;
 use newt_server::runner::{Runner, RunnerConfig};
 use newt_server::store::Store;
-use newt_server::{db, live};
+use newt_server::store::db;
 
 use newt::config::{ServerConfig, parse_headers};
 use newt::models::Routes;

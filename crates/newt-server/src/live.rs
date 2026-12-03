@@ -21,11 +21,12 @@ use std::time::Duration;
 
 use serde_json::Value;
 use sqlx::PgPool;
-use sqlx::postgres::PgListener;
+
+use crate::store::notify::{Listener, Notified};
 use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
 
-use crate::store::{CANCEL_CHANNEL, INBOX_CHANNEL, LIVE_CHANNEL, LiveEvent};
+use crate::store::LiveEvent;
 
 const INBOX_BUFFER: usize = 4096;
 const CANCEL_BUFFER: usize = 256;
@@ -291,13 +292,13 @@ impl Drop for Watch {
 pub async fn spawn_listener(pool: PgPool) -> Result<(Topics, JoinHandle<()>), sqlx::Error> {
     let topics = Topics::default();
     let publisher = topics.clone();
-    let mut listener = subscribe(&pool).await?;
+    let mut listener = Listener::connect(&pool).await?;
     let task = tokio::spawn(async move {
         loop {
             if let Err(error) = forward(&mut listener, &publisher).await {
                 tracing::error!(%error, "live listener lost its connection, reconnecting");
                 tokio::time::sleep(RECONNECT_DELAY).await;
-                match subscribe(&pool).await {
+                match Listener::connect(&pool).await {
                     Ok(fresh) => {
                         listener = fresh;
                         publisher.wake_all();
@@ -310,29 +311,17 @@ pub async fn spawn_listener(pool: PgPool) -> Result<(Topics, JoinHandle<()>), sq
     Ok((topics, task))
 }
 
-async fn subscribe(pool: &PgPool) -> Result<PgListener, sqlx::Error> {
-    let mut listener = PgListener::connect_with(pool).await?;
-    listener
-        .listen_all([LIVE_CHANNEL, INBOX_CHANNEL, CANCEL_CHANNEL])
-        .await?;
-    Ok(listener)
-}
-
-async fn forward(listener: &mut PgListener, publisher: &Topics) -> Result<(), sqlx::Error> {
+async fn forward(listener: &mut Listener, publisher: &Topics) -> Result<(), sqlx::Error> {
     loop {
-        let notification = listener.recv().await?;
-        let channel = match notification.channel() {
-            INBOX_CHANNEL => Channel::Inbox,
-            CANCEL_CHANNEL => Channel::Cancel,
-            _ => {
-                publisher.remote_live(notification.payload());
+        let (channel, topic) = match listener.next().await? {
+            Notified::Live(payload) => {
+                publisher.remote_live(&payload);
                 continue;
             }
+            Notified::Inbox(topic) => (Channel::Inbox, topic),
+            Notified::Cancel(topic) => (Channel::Cancel, topic),
         };
-        publisher.publish(Notification {
-            channel,
-            topic: notification.payload().to_owned(),
-        });
+        publisher.publish(Notification { channel, topic });
     }
 }
 

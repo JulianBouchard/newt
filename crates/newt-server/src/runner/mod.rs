@@ -17,8 +17,8 @@ use crate::events::{Observer, Observers, ServerEventKind};
 use crate::failures::{FailurePolicy, GiveUpAfter};
 use crate::live::Topics;
 use crate::metrics::Metrics;
-use crate::retention::Retention;
 use crate::store::Store;
+use crate::store::retention::Retention;
 use newt_core::commit::{HistoryPolicy, Retained};
 
 const SWEEP_LIMIT: i64 = 100;
