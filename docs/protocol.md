@@ -8,7 +8,7 @@ This document specifies what an application implements for newt, and the small e
 
 There is nothing else to implement: an agent is its agent core, plus any extra servers. The guides on the docs site explain how to use each part; this page is the exact contract.
 
-It is written from `crates/newt-mcp/src/home/`, `crates/newt-server/src/http.rs`, `crates/newt-mcp/src/mcp/`, `crates/newt-core/src/{tools,checkpoint,batch,commit}.rs` (`batch` there is how one model step's tool calls run), `crates/newt-capabilities/src/{workspace,skills,memory}.rs`, `crates/newt-providers` and the reference agent in `crates/newt-demo`. Anything not confirmed in code is marked "(unverified)".
+It is written from `crates/newt-mcp/src/home/`, `crates/newt-server/src/http.rs`, `crates/newt-mcp/src/mcp/`, `crates/newt-core/src/{tools,checkpoint,step,commit}.rs` (`step` there is how one model response's tool calls run), `crates/newt-capabilities/src/{workspace,skills,memory}.rs`, `crates/newt-providers` and the reference agent in `crates/newt-demo`. Anything not confirmed in code is marked "(unverified)".
 
 Terms: an **agent** is a name in `[agents.<name>]` in `server.toml`. A **session** is one conversation of one agent, identified by a **session key**, a string of 1 to 200 bytes with no `/`. A **turn** is one run of the model loop over the events that arrived for a session. A server **has the newt extension** when it declares `capabilities.extensions.newt`; the agent core always counts as one.
 
@@ -646,7 +646,7 @@ What happens to the events the turn held follows the failure rules (design: retr
 
 This differs from shutdown, which cancels turns through the same token but leaves their events unconsumed so another instance resumes them from the journal.
 
-A turn stops when the model call in progress is interrupted or at the next batch of tool calls (calls still pending in a batch are skipped); a tool call already running is not interrupted. A turn that crashed and has not been resumed yet holds no live lease, so cancelling it answers 409; its events are not cancelled by this endpoint.
+A turn stops when the model call in progress is interrupted or before the next response's tool calls run (calls still pending in that response are skipped); a tool call already running is not interrupted. A turn that crashed and has not been resumed yet holds no live lease, so cancelling it answers 409; its events are not cancelled by this endpoint.
 
 ### 5.10 `GET /metrics`
 

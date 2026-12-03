@@ -12,7 +12,7 @@ impl<H: SkillSource> Prepared<H> {
     /// What the agent's turns can do beyond the turn itself: its pages,
     /// `remember` and its skills. The page index opens a turn only when the
     /// agent can read pages.
-    pub fn capabilities(&self) -> TurnCapabilities<'_> {
+    pub(crate) fn capabilities(&self) -> TurnCapabilities<'_> {
         let index_wait = if self.settings.builtin_tools.offers("read_file") {
             self.settings.page_index_wait
         } else {

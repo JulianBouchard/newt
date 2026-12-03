@@ -1,3 +1,6 @@
+//! The prompt a turn sends: its layers, tool specs, and the fingerprints that show
+//! which layer changed between model calls.
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

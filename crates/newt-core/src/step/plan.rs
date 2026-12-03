@@ -4,10 +4,10 @@ use crate::message::ToolCall;
 use crate::tools::{END_TURN, EndTurn, Retention, ToolOutput};
 use crate::turn::TurnContext;
 
-pub(super) const END_TURN_BLOCKED: &str = "Turn not ended: a tool call in this batch failed. Deal with the failure, then call end_turn again.";
-const END_TURN_REPEATED: &str = "Only one end_turn per batch; this one was ignored.";
+pub(super) const END_TURN_BLOCKED: &str = "Turn not ended: a tool call in this response failed. Deal with the failure, then call end_turn again.";
+const END_TURN_REPEATED: &str = "Only one end_turn per response; this one was ignored.";
 pub(super) const OUTWARD_SKIPPED: &str =
-    "Not run: an earlier outward call in this batch failed, so later ones were skipped.";
+    "Not run: an earlier outward call in this response failed, so later ones were skipped.";
 pub(super) const OUTWARD_CANCELLED: &str =
     "Not run: the turn was cancelled before this call started.";
 const CHECKPOINT_OUTSIDE: &str = "Only call checkpoint when newt asks you to compact.";

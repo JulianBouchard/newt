@@ -1,3 +1,6 @@
+//! The HTTP event API: post events or chat, read a session and its history, cancel or
+//! fork it, follow the live feed, plus health and metrics.
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::convert::Infallible;
 use std::sync::Arc;

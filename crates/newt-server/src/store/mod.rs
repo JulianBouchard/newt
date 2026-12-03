@@ -3,7 +3,7 @@ pub mod cancel;
 pub mod checkpoints;
 pub mod db;
 #[cfg(feature = "embedded-postgres")]
-pub mod embedded;
+pub(crate) mod embedded;
 mod events;
 pub mod fork;
 pub mod journal;

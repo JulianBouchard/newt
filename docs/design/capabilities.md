@@ -1,6 +1,6 @@
 # Capabilities: a small engine and optional mods
 
-Status: built on the `remove-batch-tool` branch, November 2026. Server side, `Prepared::capabilities()` (`crates/newt-server/src/capabilities.rs`) builds each turn's list.
+Status: built on the `remove-batch-tool` branch, November 2026. Server side, `Prepared::capabilities()` (`crates/newt-server/src/runner/capabilities.rs`) builds each turn's list.
 
 ## Goal
 

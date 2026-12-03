@@ -3,14 +3,14 @@
 //! (lease renewal, turn-end callbacks, retention, compaction).
 
 pub mod cache_keys;
-pub mod cancel;
-pub mod capabilities;
+pub(crate) mod cancel;
+pub(crate) mod capabilities;
 mod compaction;
 pub mod failures;
 pub mod journal;
 mod maintenance;
-pub mod sinks;
-pub mod steering;
+pub(crate) mod sinks;
+pub(crate) mod steering;
 mod turn;
 mod wakeups;
 

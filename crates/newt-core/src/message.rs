@@ -1,3 +1,5 @@
+//! A session's messages: who said it, the text, tool calls and tool results.
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

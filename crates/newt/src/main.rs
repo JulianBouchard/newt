@@ -16,7 +16,7 @@ use tracing_subscriber::EnvFilter;
 use newt_mcp::home::{HomeBackend, HomeServer};
 use newt_server::http::{self, AppState};
 use newt_server::live;
-use newt_server::observe::events::{Record, ServerEvent, ServerEventKind};
+use newt_server::observe::events::{Record, ServerEvent, ServerEventKind, TurnEvents};
 use newt_server::observe::jsonl::JsonlSink;
 use newt_server::runner::failures::GiveUpAfter;
 use newt_server::runner::{Runner, RunnerConfig};
@@ -111,7 +111,7 @@ async fn main() -> anyhow::Result<()> {
         runner = runner.observe(log.clone());
     }
     if let Some((traces, _)) = &otlp {
-        runner = runner.observe(traces.clone());
+        runner = runner.observe(TurnEvents(traces.clone()));
     }
     let runner = runner.build();
     let loops = runner.spawn_loops();

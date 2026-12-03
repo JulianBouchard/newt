@@ -1,3 +1,5 @@
+//! Events that arrive while a turn runs, folded into the turn before its next model call.
+
 use std::future::Future;
 
 use crate::message::Message;

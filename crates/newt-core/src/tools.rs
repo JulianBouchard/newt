@@ -1,3 +1,6 @@
+//! Tools a turn offers: their definitions, what each call returns, the context a call
+//! carries, and the [`ToolHost`] that runs the ones newt does not.
+
 use std::future::Future;
 
 use serde::{Deserialize, Serialize};

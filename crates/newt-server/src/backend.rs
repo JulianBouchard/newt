@@ -1,3 +1,6 @@
+//! What the runner asks of an agent: a [`Backend`] prepares each turn (settings, tools,
+//! context) and keeps per-session state between turns.
+
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard};
 

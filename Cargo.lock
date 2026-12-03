@@ -1463,7 +1463,6 @@ dependencies = [
  "futures-util",
  "newt-capabilities",
  "newt-core",
- "newt-otlp",
  "newt-providers",
  "postgresql_archive",
  "postgresql_embedded",

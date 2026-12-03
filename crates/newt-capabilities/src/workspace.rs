@@ -1,3 +1,6 @@
+//! Workspace pages: the pages an agent reads with `read_file`, `glob` and `grep`, fetched
+//! from a [`PageSource`] and kept fresh as tools change them.
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;

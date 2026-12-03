@@ -1,3 +1,6 @@
+//! Compaction: the `checkpoint` tool a compaction turn calls to write the summary that
+//! replaces the older part of a session.
+
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 

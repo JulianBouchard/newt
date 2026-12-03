@@ -1,3 +1,6 @@
+//! The turn's journal: model responses and tool results written as the turn runs, so a
+//! turn resumed after a crash replays them instead of running them again.
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 

@@ -11,7 +11,6 @@ use newt_core::event::Event;
 use newt_core::sink::EventSink;
 
 use crate::observe::jsonl::{JsonlSink, LogLine};
-use newt_otlp::OtlpSink;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
@@ -189,8 +188,18 @@ impl Observer for JsonlSink<Record> {
     }
 }
 
-/// The trace exporter: a turn's events only.
-impl Observer for OtlpSink {}
+/// Any event sink as an observer that hears a turn's events and not the
+/// server's, such as the trace exporter.
+#[derive(Debug, Clone)]
+pub struct TurnEvents<S>(pub S);
+
+impl<S: EventSink> EventSink for TurnEvents<S> {
+    fn emit(&self, event: Event) {
+        self.0.emit(event);
+    }
+}
+
+impl<S: EventSink> Observer for TurnEvents<S> {}
 
 #[cfg(test)]
 mod tests {

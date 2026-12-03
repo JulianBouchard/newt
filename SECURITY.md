@@ -17,7 +17,7 @@ This is what the code does today. It is not a certification.
 ### What is trusted
 
 - **The deployment.** The `newt` process, its Postgres database, the config file and the environment variables it names.
-- **The agent core.** An agent's core MCP server decides its instructions, model alias, skills, workspace pages and which other MCP servers it adds (`crates/newt-server/src/home.rs`). Everything it declares is treated as the operator's own configuration, including the environment variables it names for those servers' tokens (`auth_env`): newt sends the variable's value to the URL the home gives for that server.
+- **The agent core.** An agent's core MCP server decides its instructions, model alias, skills, workspace pages and which other MCP servers it adds (`crates/newt-mcp/src/home/mod.rs`). Everything it declares is treated as the operator's own configuration, including the environment variables it names for those servers' tokens (`auth_env`): newt sends the variable's value to the URL the home gives for that server.
 - **Servers with the newt extension.** A server that declares the `newt` extension receives the session key, the session state, the turn state and the pages the agent read, and newt believes the `_meta` it returns: retention class, invalidations, summaries, pages and state patches (`crates/newt-server/src/mcp/`).
 - **Extra servers without it.** The developer who adds a server chooses to trust it: its tool descriptions reach the model's prompt and its results reach the model, and newt does not filter either. Newt sends such a server only the tool call, its idempotency key and trace context, and ignores any `newt/*` field in what it returns, so it cannot see the session's data or change its pages and state.
 
@@ -39,7 +39,7 @@ Model output reaches the world only through tools.
 - Newt does not check tool arguments against a tool's input schema; it only requires a JSON object (`mcp.rs`). Handlers must validate their own input.
 - `constraints` from the agent core are text shown to the model for one turn. They do not stop a tool call. Enforce anything that must hold in the tool handler.
 - Every tool call carries an idempotency key. Outward tools (`newt/retention: "outward"`) must declare `newt/idempotent: true`, or newt refuses to load the tool set (`mcp.rs`, `tool_def`).
-- An outward call is journaled before it runs, runs after the batch's other calls, and at most one per batch is accepted. If the journal write fails, the call is not sent. During compaction no outward call runs (`crates/newt-core/src/batch.rs`).
+- An outward call is journaled before it runs. Outward calls run one at a time, in order, after the response's other calls; once one fails, the rest are not sent. If the journal write fails, the call is not sent. During compaction no outward call runs (`crates/newt-core/src/step/outward.rs`).
 - Newt cannot make a remote effect exactly-once by itself. After a crash it may call an outward tool again with the same key, and the handler must treat a repeated key as a no-op. See `docs/protocol.md`.
 
 ### Content capture

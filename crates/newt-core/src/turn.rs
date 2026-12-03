@@ -1,3 +1,6 @@
+//! One turn: model calls and tool calls until the model ends the turn, then what it
+//! commits to history.
+
 use std::collections::{HashMap, HashSet};
 
 use crate::capability::Capability;

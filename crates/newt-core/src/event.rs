@@ -1,3 +1,5 @@
+//! What a turn tells its sinks as it runs: model calls, tool calls, usage and how it ended.
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
