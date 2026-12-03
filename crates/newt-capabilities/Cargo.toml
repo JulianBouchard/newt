@@ -1,6 +1,6 @@
 [package]
 name = "newt-capabilities"
-version = "2.5.1"
+version = "2.6.0"
 description = "newt's capabilities: the workspace, skills and memory an agent's turn can use"
 edition.workspace = true
 rust-version.workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "newt"
-version = "2.5.1"
+version = "2.6.0"
 description = "The newt agent runtime: the server, run from server.toml"
 edition.workspace = true
 rust-version.workspace = true
@@ -22,13 +22,15 @@ embedded-postgres = ["newt-server/embedded-postgres"]
 [dependencies]
 anyhow = "1.0.104"
 axum = "0.8.9"
-newt-core = { version = "2.5.1", path = "../newt-core" }
-newt-mcp = { version = "2.5.1", path = "../newt-mcp" }
-newt-otlp = { version = "2.5.1", path = "../newt-otlp" }
-newt-providers = { version = "2.5.1", path = "../newt-providers" }
-newt-server = { version = "2.5.1", path = "../newt-server", default-features = false }
+newt-core = { version = "2.6.0", path = "../newt-core" }
+newt-mcp = { version = "2.6.0", path = "../newt-mcp" }
+newt-otlp = { version = "2.6.0", path = "../newt-otlp" }
+newt-providers = { version = "2.6.0", path = "../newt-providers" }
+newt-server = { version = "2.6.0", path = "../newt-server", default-features = false }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2", "json"] }
 serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
+time = { version = "0.3.55", features = ["serde", "formatting", "parsing"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "signal", "net", "sync", "time"] }
 tokio-util = { version = "0.7.20", features = ["rt"] }
 toml = "1.2.1"

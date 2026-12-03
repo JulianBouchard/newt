@@ -1,6 +1,6 @@
 [package]
 name = "newt-server"
-version = "2.5.1"
+version = "2.6.0"
 description = "The newt agent runtime server"
 edition.workspace = true
 rust-version.workspace = true
@@ -18,8 +18,8 @@ embedded-postgres = ["dep:postgresql_embedded", "dep:postgresql_archive"]
 anyhow = "1.0.104"
 axum = "0.8.9"
 futures-util = "0.3.34"
-newt-capabilities = { version = "2.5.1", path = "../newt-capabilities" }
-newt-core = { version = "2.5.1", path = "../newt-core" }
+newt-capabilities = { version = "2.6.0", path = "../newt-capabilities" }
+newt-core = { version = "2.6.0", path = "../newt-core" }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2", "json"] }
 postgresql_archive = { version = "0.22.0", default-features = false, features = ["zonky"], optional = true }
 postgresql_embedded = { version = "0.22.0", default-features = false, features = ["zonky", "tokio", "tls-rustls-aws-lc-rs"], optional = true }
@@ -37,7 +37,7 @@ tracing = "0.1.44"
 uuid = { version = "1.29.2", features = ["v7"] }
 
 [dev-dependencies]
-newt-providers = { version = "2.5.1", path = "../newt-providers" }
+newt-providers = { version = "2.6.0", path = "../newt-providers" }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "stream"] }
 tempfile = "3.27.0"
 proptest = "1.12.0"

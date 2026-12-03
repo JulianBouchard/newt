@@ -1,6 +1,6 @@
 [package]
 name = "newt-mcp"
-version = "2.5.1"
+version = "2.6.0"
 description = "newt's MCP backend: an agent defined by its home MCP server and the servers it adds"
 edition.workspace = true
 rust-version.workspace = true
@@ -12,9 +12,9 @@ workspace = true
 
 [dependencies]
 futures-util = "0.3.34"
-newt-capabilities = { version = "2.5.1", path = "../newt-capabilities" }
-newt-core = { version = "2.5.1", path = "../newt-core" }
-newt-server = { version = "2.5.1", path = "../newt-server", default-features = false }
+newt-capabilities = { version = "2.6.0", path = "../newt-capabilities" }
+newt-core = { version = "2.6.0", path = "../newt-core" }
+newt-server = { version = "2.6.0", path = "../newt-server", default-features = false }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2", "json"] }
 rmcp = { version = "3.9.0", default-features = false, features = ["client", "reqwest", "transport-streamable-http-client-reqwest", "transport-child-process"] }
 serde = { version = "1.0.229", features = ["derive"] }
