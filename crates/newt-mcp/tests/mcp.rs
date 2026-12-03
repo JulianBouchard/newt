@@ -25,8 +25,8 @@ use newt_core::sink::NoSink;
 use newt_core::steering::NoSteering;
 use newt_core::tools::{CallContext, Retention, ToolHost};
 use newt_core::turn::{TurnDeps, TurnInput, TurnSettings, run_turn};
+use newt_mcp::mcp::{CallLimits, McpAuth, McpServer, Toolset};
 use newt_server::backend::{SessionState, TurnState};
-use newt_server::mcp::{CallLimits, McpAuth, McpServer, Toolset};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, JsonObject,
     ListToolsResult, MetaObject, PaginatedRequestParams, ProgressNotificationParam,

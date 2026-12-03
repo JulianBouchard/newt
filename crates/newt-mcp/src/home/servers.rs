@@ -1,7 +1,7 @@
-use crate::backend::AgentSettings;
 use crate::mcp::{McpAuth, McpServer};
 use newt_core::prompt::Effort;
 use newt_core::tools::BuiltinTools;
+use newt_server::backend::AgentSettings;
 use serde::Deserialize;
 
 /// Where an agent's home server is, from `server.toml`.
@@ -64,7 +64,7 @@ pub struct Settings {
     /// What of each turn becomes history: `retained` or
     /// `keep_all_tool_calls`; unset, the server's default (`retained`).
     #[serde(default)]
-    pub history: Option<crate::backend::KeptHistory>,
+    pub history: Option<newt_server::backend::KeptHistory>,
     /// Ask the home with `newt/turn` before each turn.
     #[serde(default)]
     pub turn: bool,

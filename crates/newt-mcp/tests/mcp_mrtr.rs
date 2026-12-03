@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use newt_core::message::ToolCall;
 use newt_core::tools::{CallContext, ToolHost};
+use newt_mcp::mcp::{McpAuth, McpServer, Toolset};
 use newt_server::backend::{SessionState, TurnState};
-use newt_server::mcp::{McpAuth, McpServer, Toolset};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, CreateTaskResult,
     DetailedTask, GetTaskParams, GetTaskResult, InputRequest, InputRequests, InputRequiredResult,

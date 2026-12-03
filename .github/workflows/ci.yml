@@ -51,7 +51,7 @@ jobs:
           ANTHROPIC_API_KEY: unused
           ASSISTANT_TOKEN: unused
         run: |
-          cargo build -p newt-server
+          cargo build -p newt
           ./target/debug/newt &
           pid=$!
           for _ in $(seq 1 300); do

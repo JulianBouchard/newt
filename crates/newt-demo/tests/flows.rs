@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 use newt_core::message::ToolCall;
 use newt_core::tools::{CallContext, ToolHost};
 use newt_demo::{Demo, app};
+use newt_mcp::mcp::{McpAuth, McpServer, Toolset};
 use newt_server::backend::{SessionState, TurnState};
-use newt_server::mcp::{McpAuth, McpServer, Toolset};
 use serde_json::{Value, json};
 
 const TOKEN: &str = "demo-test-token";

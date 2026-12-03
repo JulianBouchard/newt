@@ -4,8 +4,8 @@ pub use types::{
     Agent, Database, Events, Listen, ModelChain, Protocol, RetentionDays, Route, Runner, Tracing,
 };
 
-use crate::cache_keys::Buckets;
 use anyhow::{Context, bail};
+use newt_server::cache_keys::Buckets;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -110,7 +110,7 @@ impl ServerConfig {
             if agent.max_pending_events == 0 {
                 bail!("agent `{name}` max_pending_events must be at least 1");
             }
-            if let Err(error) = crate::mcp::McpServer::check_url(&agent.mcp) {
+            if let Err(error) = newt_mcp::mcp::McpServer::check_url(&agent.mcp) {
                 bail!("agent `{name}`: mcp {error}");
             }
         }

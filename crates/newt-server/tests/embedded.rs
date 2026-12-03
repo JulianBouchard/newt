@@ -1,7 +1,7 @@
 #![cfg(feature = "embedded-postgres")]
 #![expect(clippy::unwrap_used, reason = "tests fail loudly on setup errors")]
 
-use newt_server::config::Database;
+use newt_server::db::Database;
 use newt_server::db::connect_and_migrate;
 
 #[tokio::test]

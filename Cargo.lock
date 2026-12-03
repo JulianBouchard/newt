@@ -1302,6 +1302,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "newt"
+version = "2.5.1"
+dependencies = [
+ "anyhow",
+ "axum",
+ "newt-core",
+ "newt-mcp",
+ "newt-otlp",
+ "newt-providers",
+ "newt-server",
+ "proptest",
+ "reqwest",
+ "serde",
+ "tokio",
+ "tokio-util",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "newt-capabilities"
 version = "2.5.1"
 dependencies = [
@@ -1341,6 +1362,7 @@ dependencies = [
  "anyhow",
  "axum",
  "newt-core",
+ "newt-mcp",
  "newt-server",
  "rmcp",
  "serde",
@@ -1360,6 +1382,8 @@ dependencies = [
  "anyhow",
  "axum",
  "futures-util",
+ "newt",
+ "newt-mcp",
  "newt-providers",
  "newt-server",
  "reqwest",
@@ -1371,6 +1395,27 @@ dependencies = [
  "tokio-util",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "newt-mcp"
+version = "2.5.1"
+dependencies = [
+ "axum",
+ "futures-util",
+ "newt-capabilities",
+ "newt-core",
+ "newt-server",
+ "proptest",
+ "reqwest",
+ "rmcp",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "time",
+ "tokio",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]
@@ -1424,10 +1469,8 @@ dependencies = [
  "postgresql_embedded",
  "proptest",
  "reqwest",
- "rmcp",
  "serde",
  "serde_json",
- "serde_norway",
  "sha2 0.11.1",
  "sqlx",
  "subtle",
@@ -1438,7 +1481,6 @@ dependencies = [
  "tokio-util",
  "toml",
  "tracing",
- "tracing-subscriber",
  "uuid",
 ]
 

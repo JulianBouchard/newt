@@ -11,7 +11,7 @@ use super::listing::{AbortOnDrop, Listed, connect_added, list_home, probe};
 use super::{
     CallLimits, McpHost, McpServer, Remote, ServerPages, check_server_name, pages, skills,
 };
-use crate::backend::{SessionState, TurnState};
+use newt_server::backend::{SessionState, TurnState};
 
 /// Why an added server is left out of a toolset.
 pub(super) enum Left {

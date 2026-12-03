@@ -11,7 +11,7 @@ use newt_core::provider::{
     CallTiming, Model, ModelResponse, ProviderError, StopReason, StreamEvent, Usage,
 };
 use newt_demo::{Demo, app};
-use newt_server::home::{HomeBackend, HomeServer};
+use newt_mcp::home::{HomeBackend, HomeServer};
 use newt_server::runner::{Runner, RunnerConfig};
 use newt_server::store::{InboundEvent, Store};
 use serde_json::{Value, json};

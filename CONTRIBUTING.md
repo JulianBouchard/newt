@@ -18,7 +18,7 @@ export NEWT_DATABASE_URL=$DATABASE_URL
 Run the server against the example config:
 
 ```sh
-NEWT_CONFIG=server.example.toml cargo run -p newt-server
+NEWT_CONFIG=server.example.toml cargo run -p newt
 ```
 
 The example config also needs `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and `ASSISTANT_TOKEN` set (any value works until a turn calls the model). The [Quickstart](https://newt.julianbouchard.com/quickstart/) walks through the demo.

@@ -1,3 +1,6 @@
+//! The `newt` binary: reads server.toml and assembles the server, the MCP
+//! backend, the model routes and the event sinks.
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -10,16 +13,17 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
 
-use newt_server::config::{ServerConfig, parse_headers};
+use newt_mcp::home::{HomeBackend, HomeServer};
 use newt_server::events::{Record, ServerEvent, ServerEventKind};
 use newt_server::failures::GiveUpAfter;
-use newt_server::home::{HomeBackend, HomeServer};
 use newt_server::http::{self, AppState};
 use newt_server::jsonl::JsonlSink;
-use newt_server::models::Routes;
 use newt_server::runner::{Runner, RunnerConfig};
 use newt_server::store::Store;
 use newt_server::{db, live};
+
+use newt::config::{ServerConfig, parse_headers};
+use newt::models::Routes;
 
 const EVENT_BUFFER: usize = 1024;
 

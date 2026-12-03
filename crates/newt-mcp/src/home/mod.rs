@@ -11,9 +11,9 @@ pub use servers::{AddedServer, HomeServer, Settings};
 use servers::resolve;
 use turn_context::{Loaded, TurnCall, TurnContext};
 
-use crate::backend::{Backend, BackendError, Prepared, SessionState, TurnRequest, TurnState};
 use crate::mcp::{HomeConnection, McpAuth, McpHost, McpServer, NEWT_EXTENSION, STDIO_SCHEME};
 use newt_capabilities::workspace::Workspace;
+use newt_server::backend::{Backend, BackendError, Prepared, SessionState, TurnRequest, TurnState};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;

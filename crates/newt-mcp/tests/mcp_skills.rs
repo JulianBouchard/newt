@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use newt_capabilities::skills::Skill;
 use newt_capabilities::skills::SkillSource;
+use newt_mcp::mcp::{McpAuth, McpServer, Toolset};
 use newt_server::backend::{SessionState, TurnState};
-use newt_server::mcp::{McpAuth, McpServer, Toolset};
 use rmcp::model::{
     ListSkillsResult, ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams,
     ReadResourceResponse, ReadResourceResult, ResourceContents, ServerCapabilities, ServerConfig,

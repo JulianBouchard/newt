@@ -1,7 +1,7 @@
 use super::Settings;
-use crate::backend::TurnChoice;
 use crate::mcp::Toolset;
 use newt_core::prompt::Effort;
+use newt_server::backend::TurnChoice;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -34,7 +34,7 @@ pub(super) struct TurnContext {
 #[derive(Serialize)]
 pub(super) struct TurnCall<'a> {
     pub(super) session: &'a str,
-    pub(super) events: &'a [crate::backend::TurnEvent],
+    pub(super) events: &'a [newt_server::backend::TurnEvent],
     pub(super) state: Option<&'a Value>,
 }
 

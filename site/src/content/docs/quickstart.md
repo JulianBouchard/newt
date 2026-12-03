@@ -52,7 +52,7 @@ cargo run -p newt-demo
 
 # terminal 2: newt, with the provider keys server.example.toml uses
 export OPENAI_API_KEY=... ANTHROPIC_API_KEY=...
-NEWT_CONFIG=server.example.toml cargo run -p newt-server
+NEWT_CONFIG=server.example.toml cargo run -p newt
 ```
 
 Talk to it, watch the turn, and see what it sent:

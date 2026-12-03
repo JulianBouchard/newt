@@ -1,4 +1,4 @@
-use crate::cache_keys::Buckets;
+use newt_server::cache_keys::Buckets;
 use serde::Deserialize;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -31,18 +31,7 @@ pub struct Listen {
     pub listen: SocketAddr,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Database {
-    pub url_env: Option<String>,
-    pub embedded: Option<PathBuf>,
-    #[serde(default = "default_max_connections")]
-    pub max_connections: u32,
-}
-
-pub(super) const fn default_max_connections() -> u32 {
-    10
-}
+pub use newt_server::db::Database;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -74,14 +63,14 @@ impl Runner {
     #[must_use]
     pub fn max_waiting(&self) -> usize {
         self.max_waiting
-            .unwrap_or_else(|| crate::runner::default_max_waiting(self.max_sessions))
+            .unwrap_or_else(|| newt_server::runner::default_max_waiting(self.max_sessions))
     }
 
     /// The configured `reserved_interactive`, or a quarter of the slots.
     #[must_use]
     pub fn reserved_interactive(&self) -> usize {
         self.reserved_interactive
-            .unwrap_or_else(|| crate::runner::default_reserved_interactive(self.max_sessions))
+            .unwrap_or_else(|| newt_server::runner::default_reserved_interactive(self.max_sessions))
     }
 }
 
@@ -130,11 +119,11 @@ impl Default for RetentionDays {
 
 impl RetentionDays {
     #[must_use]
-    pub fn retention(&self) -> crate::retention::Retention {
+    pub fn retention(&self) -> newt_server::retention::Retention {
         let days = |count: u32| {
             (count > 0).then(|| std::time::Duration::from_secs(u64::from(count) * 86_400))
         };
-        crate::retention::Retention {
+        newt_server::retention::Retention {
             inbox: days(self.inbox_days),
             live: days(self.live_days),
         }
@@ -196,5 +185,5 @@ pub struct Agent {
 }
 
 pub(super) const fn default_max_pending_events() -> usize {
-    crate::store::DEFAULT_MAX_PENDING_EVENTS
+    newt_server::store::DEFAULT_MAX_PENDING_EVENTS
 }

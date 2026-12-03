@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use newt_capabilities::workspace::{PageSource, Workspace};
+use newt_mcp::mcp::{McpAuth, McpServer, Toolset};
 use newt_server::backend::SessionState;
-use newt_server::mcp::{McpAuth, McpServer, Toolset};
 use proptest::prelude::*;
 use proptest::test_runner::TestRunner;
 use rmcp::model::{

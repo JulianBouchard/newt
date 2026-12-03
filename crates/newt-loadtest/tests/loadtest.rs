@@ -5,14 +5,14 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use newt::config::ServerConfig;
+use newt::models::Routes;
 use newt_loadtest::driver::{LoadPlan, NewtTarget, Target, run};
 use newt_loadtest::fake_model::{self, FakeModel, FakeOptions};
 use newt_loadtest::mock_app::{self, MockApp};
 use newt_loadtest::profile::{Profile, REFERENCE_TIMING};
-use newt_server::config::ServerConfig;
-use newt_server::home::{HomeBackend, HomeServer};
+use newt_mcp::home::{HomeBackend, HomeServer};
 use newt_server::http::{AppState, router};
-use newt_server::models::Routes;
 use newt_server::runner::{Runner, RunnerConfig};
 use newt_server::store::Store;
 use sqlx::PgPool;

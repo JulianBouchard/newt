@@ -4,9 +4,24 @@ use anyhow::{Context, bail};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{Connection, PgPool};
 
-use crate::config::Database;
+use serde::Deserialize;
 
 const PING_AFTER_IDLE: Duration = Duration::from_secs(60);
+
+/// `[database]` in server.toml: a URL from the environment, or a directory
+/// for newt to run its own Postgres in.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Database {
+    pub url_env: Option<String>,
+    pub embedded: Option<std::path::PathBuf>,
+    #[serde(default = "default_max_connections")]
+    pub max_connections: u32,
+}
+
+const fn default_max_connections() -> u32 {
+    10
+}
 
 #[cfg(feature = "embedded-postgres")]
 type Server = crate::embedded::Embedded;

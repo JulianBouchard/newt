@@ -18,7 +18,7 @@ use tokio::sync::watch;
 use super::server_pages::{check_entries, check_pages};
 use super::templates::{Served, inside_a_folder};
 use super::{Client, META_SESSION, META_STATE, META_STATE_PATCH, Owner, meta_field};
-use crate::backend::SessionState;
+use newt_server::backend::SessionState;
 
 /// A resource's page key, when it should not be its URI.
 pub const META_KEY: &str = "newt/key";

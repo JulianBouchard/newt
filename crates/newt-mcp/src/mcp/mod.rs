@@ -31,7 +31,7 @@ use std::time::Duration;
 
 use newt_capabilities::workspace::PageKey;
 
-use crate::backend::{SessionState, TurnState};
+use newt_server::backend::{SessionState, TurnState};
 
 pub const META_RETENTION: &str = "newt/retention";
 pub const META_INVALIDATES: &str = "newt/invalidates";

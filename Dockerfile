@@ -3,7 +3,7 @@
 FROM rust:1-bookworm AS build
 WORKDIR /src
 COPY . .
-RUN cargo build --release --locked -p newt-server -p newt-demo -p newt-loadtest \
+RUN cargo build --release --locked -p newt -p newt-demo -p newt-loadtest \
     && mkdir /out \
     && cp target/release/newt target/release/newt-report target/release/newt-replay \
           target/release/newt-demo target/release/newt-loadtest /out/

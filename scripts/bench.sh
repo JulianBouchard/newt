@@ -30,7 +30,7 @@ export NEWT_DATABASE_URL=${NEWT_DATABASE_URL:-postgres://newt:newt@localhost:554
 export BENCH_TOKEN=bench-token
 ulimit -n 10240 2>/dev/null || true
 
-cargo build --release --quiet --manifest-path "$root/Cargo.toml" -p newt-server -p newt-loadtest
+cargo build --release --quiet --manifest-path "$root/Cargo.toml" -p newt -p newt-loadtest
 bin="$root/target/release"
 
 cat > "$work/server.toml" <<EOF
