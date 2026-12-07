@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-06
+
+Storage is pluggable: newt can keep its sessions in an embedded redb or sled file instead of Postgres, and every store takes a `durability` setting. `embedded` Postgres with `relaxed`, the new default for it, is the recommended store for one machine. Configs, the event API and the database are unchanged; library users move to the `Storage` trait as listed below.
+
 ### Added
 
 - **Storage is pluggable, with redb and sled beside Postgres.** Everything newt stores goes through one trait, `newt_server::store::Storage`, and the runner and the HTTP API hold a `Store`, a handle on any backend. Postgres (`PgStore`) is unchanged and stays the default. Builds with the `redb` or `sled` feature can keep everything in one embedded file instead: `database = { redb = "/var/lib/newt/newt.redb" }` or `database = { sled = "..." }`. The two share one implementation over an ordered key-value engine (`store::kv`), so a third engine is a small adapter. Their writes commit in groups: every write that arrives while one commit is flushing joins the next, so a burst of 200 sessions starts its turns in under 0.1 s instead of queueing behind one flush each. They belong to one process: several instances still share Postgres. A storage contract test runs the same 24 scenarios against all three. How they compare under load is in `docs/storage.md`: at 1,000 sessions `embedded` Postgres with `relaxed` matches redb `relaxed` and starts turns fastest, and survives a crash of newt, so it is the recommended store for one machine; redb `relaxed` is for the last millisecond, at the cost of the last half second of commits on any crash.
