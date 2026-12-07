@@ -69,9 +69,9 @@ impl Model for Echo {
 }
 
 async fn start(pool: &PgPool) -> String {
-    let (live, _listener) = spawn_listener(pool.clone()).await.unwrap();
+    let (live, _listener) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
     let runner = Runner::builder(
-        Store::new(pool.clone()),
+        Store::postgres(pool.clone()),
         StaticBackend {
             system: "You are a helpful agent.".into(),
             model: "test".into(),
@@ -89,7 +89,7 @@ async fn start(pool: &PgPool) -> String {
     .build();
     std::mem::forget(runner.spawn_loops());
     let state = AppState {
-        store: Store::new(pool.clone()),
+        store: Store::postgres(pool.clone()),
         tokens: Arc::new(HashMap::from([
             ("assistant".to_owned(), "secret".to_owned()),
             ("canary".to_owned(), "secret".to_owned()),
@@ -137,7 +137,7 @@ async fn chat(base: &str, store: &Store, id: &str, text: &str) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_replay_forks_the_early_turns_and_runs_the_rest_on_another_agent(pool: PgPool) {
     let base = start(&pool).await;
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     chat(&base, &store, "e1", "add milk").await;
     chat(&base, &store, "e2", "and eggs").await;
 

@@ -56,9 +56,9 @@ impl Model for NulWriter {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_nul_in_model_output_still_commits_the_turn(pool: PgPool) {
-    let (live, _listener) = spawn_listener(pool.clone()).await.unwrap();
+    let (live, _listener) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
     let runner = Runner::builder(
-        Store::new(pool.clone()),
+        Store::postgres(pool.clone()),
         StaticBackend {
             system: "You are a helpful agent.".into(),
             model: "test".into(),
@@ -77,7 +77,7 @@ async fn a_nul_in_model_output_still_commits_the_turn(pool: PgPool) {
     .build();
     std::mem::forget(runner.spawn_loops());
     let state = AppState {
-        store: Store::new(pool.clone()),
+        store: Store::postgres(pool.clone()),
         tokens: Arc::new(HashMap::from([(
             "assistant".to_owned(),
             "secret".to_owned(),
@@ -105,7 +105,7 @@ async fn a_nul_in_model_output_still_commits_the_turn(pool: PgPool) {
         .error_for_status()
         .unwrap();
 
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         let status = store.session_status("assistant", "ana").await.unwrap();

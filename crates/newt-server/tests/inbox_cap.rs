@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use newt_server::http::{AppState, router};
 use newt_server::live::Topics;
+use newt_server::store::postgres::PgStore;
 use newt_server::store::{Accepted, Store};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -12,7 +13,9 @@ use tokio_util::sync::CancellationToken;
 
 async fn start(pool: PgPool, cap: usize) -> String {
     let state = AppState {
-        store: Store::new(pool).with_max_pending(HashMap::from([("assistant".to_owned(), cap)])),
+        store: Store::new(
+            PgStore::new(pool).with_max_pending(HashMap::from([("assistant".to_owned(), cap)])),
+        ),
         tokens: Arc::new(HashMap::from([(
             "assistant".to_owned(),
             "secret".to_owned(),

@@ -1,15 +1,9 @@
-use super::{LIVE_CHANNEL, Store, live_payload};
+use super::{LIVE_CHANNEL, PgStore};
+use crate::store::{LiveEvent, live_payload, live_topic};
 
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::Row as _;
 use sqlx::types::Json;
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct LiveEvent {
-    pub seq: i64,
-    pub event: Value,
-}
 
 const APPEND_LIVE: &str = "with relaxed as (select set_config('synchronous_commit', 'off', true)), \
      bumped as ( \
@@ -36,10 +30,10 @@ const APPEND_LIVE_AND_NOTIFY: &str = "with relaxed as (select set_config('synchr
        (select next_live_seq from bumped), \
        pg_notify($5, $6 || '/' || (select next_live_seq from bumped)::text)";
 
-impl Store {
+impl PgStore {
     /// Appends frames to a session's live feed and returns the sequence number
     /// of the last one, or `None` when there was nothing to append.
-    pub async fn append_live_batch(
+    pub(super) async fn append_live(
         &self,
         agent: &str,
         key: &str,
@@ -62,14 +56,14 @@ impl Store {
             .bind(count)
             .bind(events);
         if notify_remote {
-            query = query.bind(LIVE_CHANNEL).bind(super::live_topic(agent, key));
+            query = query.bind(LIVE_CHANNEL).bind(live_topic(agent, key));
         }
         let last: i64 = query.fetch_one(&self.pool).await?.try_get(2)?;
         Ok(Some(last))
     }
 
     /// Tells other instances that a session's live feed has frames up to `seq`.
-    pub async fn notify_live(&self, agent: &str, key: &str, seq: i64) -> Result<(), sqlx::Error> {
+    pub(super) async fn notify(&self, agent: &str, key: &str, seq: i64) -> Result<(), sqlx::Error> {
         sqlx::query("select pg_notify($1, $2)")
             .bind(LIVE_CHANNEL)
             .bind(live_payload(agent, key, seq))
@@ -78,7 +72,7 @@ impl Store {
         Ok(())
     }
 
-    pub async fn live_since(
+    pub(super) async fn since(
         &self,
         agent: &str,
         key: &str,
@@ -103,7 +97,7 @@ impl Store {
 
     /// The frames a client resuming after `cursor` can no longer get because
     /// retention deleted them, as the first and last missing sequence numbers.
-    pub async fn live_gap(
+    pub(super) async fn gap(
         &self,
         agent: &str,
         key: &str,
@@ -127,7 +121,7 @@ impl Store {
         Ok((first_kept > cursor + 1).then_some((cursor + 1, first_kept - 1)))
     }
 
-    pub async fn received_seq(
+    pub(super) async fn received(
         &self,
         agent: &str,
         key: &str,

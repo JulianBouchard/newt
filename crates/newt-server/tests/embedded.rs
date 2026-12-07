@@ -1,8 +1,8 @@
 #![cfg(feature = "embedded-postgres")]
 #![expect(clippy::unwrap_used, reason = "tests fail loudly on setup errors")]
 
-use newt_server::store::db::Database;
-use newt_server::store::db::connect_and_migrate;
+use newt_server::store::database::Database;
+use newt_server::store::postgres::db::connect_and_migrate;
 
 #[tokio::test]
 async fn newt_runs_its_own_postgres_and_finds_its_data_after_a_crash() {
@@ -10,6 +10,9 @@ async fn newt_runs_its_own_postgres_and_finds_its_data_after_a_crash() {
     let config = Database {
         url_env: None,
         embedded: Some(dir.path().join("pg")),
+        redb: None,
+        sled: None,
+        durability: None,
         max_connections: 2,
     };
 

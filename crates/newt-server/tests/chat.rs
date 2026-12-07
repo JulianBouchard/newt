@@ -86,14 +86,14 @@ impl Model for TwoStepModel {
 }
 
 async fn start(pool: PgPool, streaming: bool) -> (String, impl Sized) {
-    let (live, _listener) = spawn_listener(pool.clone()).await.unwrap();
+    let (live, _listener) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
     let agents: HashSet<String> = if streaming {
         HashSet::from(["assistant".to_owned()])
     } else {
         HashSet::new()
     };
     let runner = Runner::builder(
-        Store::new(pool.clone()),
+        Store::postgres(pool.clone()),
         StaticBackend {
             system: "You are a helpful agent.".into(),
             model: "test".into(),
@@ -109,7 +109,7 @@ async fn start(pool: PgPool, streaming: bool) -> (String, impl Sized) {
     .build();
     let loops = runner.spawn_loops();
     let state = AppState {
-        store: Store::new(pool),
+        store: Store::postgres(pool),
         tokens: Arc::new(HashMap::from([(
             "assistant".to_owned(),
             "secret".to_owned(),

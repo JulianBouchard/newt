@@ -4,27 +4,13 @@ use anyhow::{Context, bail};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{Connection, PgPool};
 
-use serde::Deserialize;
+use crate::store::Durability;
+use crate::store::database::Database;
 
 const PING_AFTER_IDLE: Duration = Duration::from_secs(60);
 
-/// `[database]` in server.toml: a URL from the environment, or a directory
-/// for newt to run its own Postgres in.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Database {
-    pub url_env: Option<String>,
-    pub embedded: Option<std::path::PathBuf>,
-    #[serde(default = "default_max_connections")]
-    pub max_connections: u32,
-}
-
-const fn default_max_connections() -> u32 {
-    10
-}
-
 #[cfg(feature = "embedded-postgres")]
-type Server = crate::store::embedded::Embedded;
+type Server = crate::store::postgres::embedded::Embedded;
 #[cfg(not(feature = "embedded-postgres"))]
 type Server = std::convert::Infallible;
 
@@ -47,9 +33,19 @@ pub async fn connect_and_migrate(config: &Database) -> anyhow::Result<Connected>
             let (server, url) = start_embedded(dir).await?;
             (url, Some(server))
         }
-        _ => bail!("database needs exactly one of url_env and embedded"),
+        _ => bail!("database needs exactly one of url_env and embedded for Postgres"),
+    };
+    let synchronous_commit = match config.durability() {
+        Durability::Full => "set synchronous_commit = on",
+        Durability::Relaxed => "set synchronous_commit = off",
     };
     let pool = PgPoolOptions::new()
+        .after_connect(move |connection, _meta| {
+            Box::pin(async move {
+                sqlx::query(synchronous_commit).execute(connection).await?;
+                Ok(())
+            })
+        })
         .max_connections(config.max_connections)
         .min_connections(config.max_connections)
         .test_before_acquire(false)
@@ -82,7 +78,7 @@ pub async fn connect_and_migrate(config: &Database) -> anyhow::Result<Connected>
 
 #[cfg(feature = "embedded-postgres")]
 async fn start_embedded(dir: &std::path::Path) -> anyhow::Result<(Server, String)> {
-    crate::store::embedded::Embedded::start(dir).await
+    crate::store::postgres::embedded::Embedded::start(dir).await
 }
 
 #[cfg(not(feature = "embedded-postgres"))]

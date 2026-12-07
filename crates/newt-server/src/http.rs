@@ -207,7 +207,7 @@ async fn accept_event(
         .inspect_err(|error| match error {
             AcceptError::Full { .. } => state.metrics.count(Counter::EventsLimited),
             AcceptError::Conflict => state.metrics.count(Counter::EventsConflicted),
-            AcceptError::Database(_) => {}
+            AcceptError::Store(_) => {}
         })?;
     state.metrics.count(if accepted.duplicate {
         Counter::EventsDuplicate

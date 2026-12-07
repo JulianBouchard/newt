@@ -39,6 +39,8 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - run: cargo clippy -p newt-server --no-default-features --all-targets -- -D warnings
+      - run: cargo clippy -p newt -p newt-server --features newt/redb,newt/sled --all-targets -- -D warnings
+      - run: cargo test -p newt-server --features redb,sled --test storage_contract
       - run: cargo doc --workspace --no-deps
         env:
           RUSTDOCFLAGS: -D warnings

@@ -1,9 +1,8 @@
 use newt_core::journal::JournalEntry;
-use sqlx::types::Json;
 
-use crate::sessions::{Lease, Owned};
-use crate::store::Store;
+use super::StoreError;
 
+/// A turn that started and never committed, as its journal left it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OpenTurn {
     pub turn_id: String,
@@ -12,24 +11,8 @@ pub struct OpenTurn {
     pub next_seq: i32,
 }
 
-const FENCED_BATCH_RELAXED: &str = "with relaxed as (select set_config('synchronous_commit', 'off', true)), \
-     written as ( \
-       insert into turn_journal (agent, key, turn_id, seq, kind, payload) \
-       select $1, $2, $3, $4 + entry.ordinality::int - 1, entry.kind, entry.payload \
-       from unnest($5::text[], $6::jsonb[]) with ordinality as entry(kind, payload, ordinality) \
-       where exists (select 1 from sessions \
-         where agent = $1 and key = $2 and lease_owner = $7 and lease_epoch = $8 for share) \
-       returning 1) \
-     select 1 from written, relaxed";
-
-const FENCED_BATCH: &str = "insert into turn_journal (agent, key, turn_id, seq, kind, payload) \
-     select $1, $2, $3, $4 + entry.ordinality::int - 1, entry.kind, entry.payload \
-     from unnest($5::text[], $6::jsonb[]) with ordinality as entry(kind, payload, ordinality) \
-     where exists (select 1 from sessions \
-       where agent = $1 and key = $2 and lease_owner = $7 and lease_epoch = $8 for share) \
-     returning 1";
-
-fn entry_kind(entry: &JournalEntry) -> &'static str {
+/// The kind a journal row stores for the entry.
+pub(crate) fn entry_kind(entry: &JournalEntry) -> &'static str {
     match entry {
         JournalEntry::Steered { .. } => "steered",
         JournalEntry::ModelResponse { .. } => "model_response",
@@ -39,48 +22,11 @@ fn entry_kind(entry: &JournalEntry) -> &'static str {
     }
 }
 
-impl Store {
-    pub fn append_journal_batch(
-        &self,
-        lease: &Lease,
-        turn_id: &str,
-        first_seq: i32,
-        entries: Vec<JournalEntry>,
-        durable: bool,
-    ) -> Owned<bool> {
-        let pool = self.pool().clone();
-        let lease = lease.clone();
-        let turn_id = turn_id.to_owned();
-        let kinds: Vec<&'static str> = entries.iter().map(entry_kind).collect();
-        let expected = entries.len();
-        let payloads: Vec<Json<JournalEntry>> = entries.into_iter().map(Json).collect();
-        Box::pin(async move {
-            let statement = if durable {
-                FENCED_BATCH
-            } else {
-                FENCED_BATCH_RELAXED
-            };
-            let written: Vec<i32> = sqlx::query_scalar(statement)
-                .bind(&lease.agent)
-                .bind(&lease.key)
-                .bind(&turn_id)
-                .bind(first_seq)
-                .bind(kinds)
-                .bind(payloads)
-                .bind(&lease.owner)
-                .bind(lease.epoch)
-                .fetch_all(&pool)
-                .await?;
-            Ok(written.len() == expected)
-        })
-    }
-}
-
 pub(crate) type JournalRow = (String, i32, String, serde_json::Value);
 
 /// The open turn in a session's journal rows (ordered by turn and seq), if
 /// there is one.
-pub(crate) fn open_turn_from(rows: Vec<JournalRow>) -> Result<Option<OpenTurn>, sqlx::Error> {
+pub(crate) fn open_turn_from(rows: Vec<JournalRow>) -> Result<Option<OpenTurn>, StoreError> {
     let Some(turn_id) = rows.first().map(|row| row.0.clone()) else {
         return Ok(None);
     };
@@ -97,13 +43,11 @@ pub(crate) fn open_turn_from(rows: Vec<JournalRow>) -> Result<Option<OpenTurn>, 
         }
         open.next_seq = open.next_seq.max(seq + 1);
         if kind == "start" {
-            open.inbox_ids = serde_json::from_value(payload["inbox_ids"].clone())
-                .map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
+            open.inbox_ids =
+                serde_json::from_value(payload["inbox_ids"].clone()).map_err(StoreError::new)?;
         } else {
-            open.entries.push(
-                serde_json::from_value(payload)
-                    .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
-            );
+            open.entries
+                .push(serde_json::from_value(payload).map_err(StoreError::new)?);
         }
     }
     Ok(Some(open))

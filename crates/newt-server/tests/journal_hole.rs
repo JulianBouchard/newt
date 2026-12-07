@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use newt_core::journal::{Journal, JournalEntry};
 use newt_server::runner::journal::TurnJournal;
+use newt_server::store::LiveDetail;
 use newt_server::store::{InboundEvent, Store};
 use serde_json::json;
 use sqlx::PgPool;
@@ -25,10 +26,10 @@ async fn set_epoch(pool: &PgPool, epoch: i64) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn after_a_journal_write_fails_no_later_entry_is_written(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let event: InboundEvent = serde_json::from_value(json!({ "id": "e1", "text": "hi" })).unwrap();
     store
-        .accept_event("assistant", "s", &event, false)
+        .accept_event("assistant", "s", &event, LiveDetail::default())
         .await
         .unwrap();
     let (lease, _waited) = store

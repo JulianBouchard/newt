@@ -10,9 +10,9 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 async fn start(pool: PgPool) -> String {
-    let (live, _listener) = spawn_listener(pool.clone()).await.unwrap();
+    let (live, _listener) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
     let state = AppState {
-        store: Store::new(pool),
+        store: Store::postgres(pool),
         tokens: Arc::new(HashMap::from([
             ("assistant".to_owned(), "secret".to_owned()),
             ("canary".to_owned(), "secret".to_owned()),

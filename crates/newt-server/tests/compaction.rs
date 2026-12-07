@@ -17,6 +17,7 @@ use newt_server::backend::{
 };
 use newt_server::runner::{Runner, RunnerConfig};
 use newt_server::sessions::Lease;
+use newt_server::store::LiveDetail;
 use newt_server::store::{InboundEvent, Store};
 use serde_json::json;
 use sqlx::PgPool;
@@ -240,7 +241,7 @@ async fn until_idle(store: &Store) {
 }
 
 fn runner(pool: &PgPool, model: Chatty) -> Runner<Budgeted, Chatty> {
-    Runner::builder(Store::new(pool.clone()), Budgeted, model)
+    Runner::builder(Store::postgres(pool.clone()), Budgeted, model)
         .config(RunnerConfig {
             sweep_every: Duration::from_millis(50),
             ..RunnerConfig::default()
@@ -256,7 +257,7 @@ async fn converse(store: &Store, runner: &Runner<Budgeted, Chatty>, turns: usize
         }))
         .unwrap();
         store
-            .accept_event("assistant", "k", &event, false)
+            .accept_event("assistant", "k", &event, LiveDetail::default())
             .await
             .unwrap();
         runner.wake("assistant", "k");
@@ -266,7 +267,7 @@ async fn converse(store: &Store, runner: &Runner<Budgeted, Chatty>, turns: usize
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_long_session_stays_under_its_history_budget(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let runner = runner(&pool, Chatty::default());
     converse(&store, &runner, 30).await;
 
@@ -329,7 +330,7 @@ async fn a_long_session_stays_under_its_history_budget(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_failing_compaction_backs_off_instead_of_retrying_every_turn(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let runner = runner(
         &pool,
         Chatty {

@@ -1,18 +1,18 @@
 use crate::sessions::{Lease, Owned};
-use crate::store::seconds;
+use crate::store::postgres::seconds;
 use std::time::Duration;
 
 use newt_core::prompt::Lane;
 
-use crate::store::Store;
+use crate::store::postgres::PgStore;
 
 pub(super) const MAX_BACKOFF_SECONDS: f64 = 300.0;
 
-impl Store {
+impl PgStore {
     /// The lane a woken session's turn will run in: interactive when any of
     /// its unconsumed events is, or when it has none.
-    pub fn pending_lane(&self, agent: &str, key: &str) -> Owned<Lane> {
-        let pool = self.pool().clone();
+    pub(in crate::store::postgres) fn pending_lane(&self, agent: &str, key: &str) -> Owned<Lane> {
+        let pool = self.pool.clone();
         let (agent, key) = (agent.to_owned(), key.to_owned());
         Box::pin(async move {
             let interactive: Option<bool> = sqlx::query_scalar(
@@ -31,8 +31,8 @@ impl Store {
         })
     }
 
-    pub fn release(&self, lease: &Lease) -> Owned<()> {
-        let pool = self.pool().clone();
+    pub(in crate::store::postgres) fn release(&self, lease: &Lease) -> Owned<()> {
+        let pool = self.pool.clone();
         let lease = lease.clone();
         Box::pin(async move {
             sqlx::query(
@@ -51,8 +51,8 @@ impl Store {
 
     /// The session's failed attempts so far, while `lease` holds it; 0 when
     /// it no longer does.
-    pub fn failed_attempts(&self, lease: &Lease) -> Owned<i32> {
-        let pool = self.pool().clone();
+    pub(in crate::store::postgres) fn failed_attempts(&self, lease: &Lease) -> Owned<i32> {
+        let pool = self.pool.clone();
         let lease = lease.clone();
         Box::pin(async move {
             let attempts: Option<i32> = sqlx::query_scalar(
@@ -69,8 +69,12 @@ impl Store {
         })
     }
 
-    pub fn release_with_backoff(&self, lease: &Lease, base_seconds: f64) -> Owned<i32> {
-        let pool = self.pool().clone();
+    pub(in crate::store::postgres) fn release_with_backoff(
+        &self,
+        lease: &Lease,
+        base_seconds: f64,
+    ) -> Owned<i32> {
+        let pool = self.pool.clone();
         let lease = lease.clone();
         Box::pin(async move {
             let attempts: Option<i32> = sqlx::query_scalar(
@@ -95,13 +99,13 @@ impl Store {
 
     /// Renews the leases of the running sessions and returns the ones with a
     /// cancel requested: their agent, key and the turn it names.
-    pub fn heartbeat(
+    pub(in crate::store::postgres) fn heartbeat(
         &self,
         owner: &str,
         ttl: Duration,
         running: Vec<(String, String)>,
     ) -> Owned<Vec<(String, String, String)>> {
-        let pool = self.pool().clone();
+        let pool = self.pool.clone();
         let owner = owner.to_owned();
         let (agents, keys): (Vec<String>, Vec<String>) = running.into_iter().unzip();
         Box::pin(async move {
@@ -124,8 +128,11 @@ impl Store {
         })
     }
 
-    pub fn sessions_needing_work(&self, limit: i64) -> Owned<Vec<(String, String)>> {
-        let pool = self.pool().clone();
+    pub(in crate::store::postgres) fn sessions_needing_work(
+        &self,
+        limit: i64,
+    ) -> Owned<Vec<(String, String)>> {
+        let pool = self.pool.clone();
         Box::pin(async move {
             sqlx::query_as(
                 "select s.agent, s.key from sessions s \
@@ -140,6 +147,7 @@ impl Store {
             .bind(limit)
             .fetch_all(&pool)
             .await
+            .map_err(Into::into)
         })
     }
 }

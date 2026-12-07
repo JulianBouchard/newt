@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use newt_server::http::{AppState, router};
 use newt_server::live::spawn_listener;
+use newt_server::store::LiveDetail;
 use newt_server::store::retention::{Pruned, Retention};
 use newt_server::store::{InboundEvent, Store};
 use sqlx::PgPool;
@@ -20,10 +21,10 @@ async fn count(pool: &PgPool, sql: &'static str) -> i64 {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn pruning_deletes_only_old_consumed_events_and_old_live_rows(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     for id in ["old", "recent", "pending"] {
         store
-            .accept_event("assistant", "k", &event(id), false)
+            .accept_event("assistant", "k", &event(id), LiveDetail::default())
             .await
             .unwrap();
     }
@@ -62,9 +63,9 @@ async fn pruning_deletes_only_old_consumed_events_and_old_live_rows(pool: PgPool
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn retention_set_to_forever_deletes_nothing(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     store
-        .accept_event("assistant", "k", &event("old"), false)
+        .accept_event("assistant", "k", &event("old"), LiveDetail::default())
         .await
         .unwrap();
     sqlx::query("update inbox set consumed_at = now() - interval '400 days'")
@@ -88,9 +89,9 @@ async fn retention_set_to_forever_deletes_nothing(pool: PgPool) {
 }
 
 async fn start(pool: PgPool) -> String {
-    let (live, _listener) = spawn_listener(pool.clone()).await.unwrap();
+    let (live, _listener) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
     let state = AppState {
-        store: Store::new(pool),
+        store: Store::postgres(pool),
         tokens: Arc::new(HashMap::from([(
             "assistant".to_owned(),
             "secret".to_owned(),
@@ -121,13 +122,13 @@ async fn delete(base: &str, key: &str) -> u16 {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn deleting_a_session_removes_everything_stored_for_it(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     store
-        .accept_event("assistant", "gone", &event("e1"), false)
+        .accept_event("assistant", "gone", &event("e1"), LiveDetail::default())
         .await
         .unwrap();
     store
-        .accept_event("assistant", "kept", &event("e1"), false)
+        .accept_event("assistant", "kept", &event("e1"), LiveDetail::default())
         .await
         .unwrap();
     let base = start(pool.clone()).await;
@@ -151,9 +152,9 @@ async fn deleting_a_session_removes_everything_stored_for_it(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_session_running_a_turn_is_not_deleted(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     store
-        .accept_event("assistant", "busy", &event("e1"), false)
+        .accept_event("assistant", "busy", &event("e1"), LiveDetail::default())
         .await
         .unwrap();
     sqlx::query(

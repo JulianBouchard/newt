@@ -20,6 +20,7 @@ use newt_server::backend::{
     AgentSettings, Backend, BackendError, Prepared, SessionState, TurnRequest, TurnState,
 };
 use newt_server::runner::{Runner, RunnerConfig};
+use newt_server::store::LiveDetail;
 use newt_server::store::{InboundEvent, Store};
 use serde_json::json;
 use sqlx::PgPool;
@@ -211,7 +212,7 @@ fn runner(
     calls: &Arc<AtomicUsize>,
 ) -> Runner<WorldBackend, Scripted> {
     Runner::builder(
-        Store::new(pool.clone()),
+        Store::postgres(pool.clone()),
         WorldBackend(Arc::clone(world)),
         Scripted {
             script: Mutex::new(script.into()),
@@ -253,11 +254,11 @@ struct Recovered {
 /// Runs one turn that calls `tool` once, crashes it at `crash`, and lets a
 /// second runner recover the session.
 async fn crash_then_recover(pool: PgPool, tool: Tool, crash: Crash) -> Recovered {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let event: InboundEvent =
         serde_json::from_value(json!({ "id": "e1", "text": "Tell them yes." })).unwrap();
     store
-        .accept_event("assistant", "k", &event, false)
+        .accept_event("assistant", "k", &event, LiveDetail::default())
         .await
         .unwrap();
     let world = Arc::new(World {
@@ -401,11 +402,11 @@ async fn left_unfinished(
     failed_attempts: i32,
     released: bool,
 ) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let event: InboundEvent =
         serde_json::from_value(json!({ "id": "e1", "text": "Tell them yes." })).unwrap();
     let accepted = store
-        .accept_event("assistant", "k", &event, false)
+        .accept_event("assistant", "k", &event, LiveDetail::default())
         .await
         .unwrap();
     sqlx::query(
@@ -440,7 +441,7 @@ async fn left_unfinished(
 }
 
 async fn settled(pool: &PgPool, script: Vec<Message>) -> (Option<String>, usize) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let world = Arc::new(World::default());
     let calls = Arc::new(AtomicUsize::new(0));
     let recovering = runner(pool, &world, script, &calls);

@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 async fn serve(store_pool: PgPool, runner: &Runner<StaticBackend, GatedModel>) -> String {
     let state = AppState {
-        store: Store::new(store_pool),
+        store: Store::postgres(store_pool),
         tokens: Arc::new(HashMap::from([(
             "assistant".to_owned(),
             "secret".to_owned(),
@@ -37,7 +37,7 @@ async fn serve(store_pool: PgPool, runner: &Runner<StaticBackend, GatedModel>) -
 
 fn runner(pool: &PgPool, model: GatedModel) -> Runner<StaticBackend, GatedModel> {
     Runner::builder(
-        Store::new(pool.clone()),
+        Store::postgres(pool.clone()),
         StaticBackend {
             system: "You are a helpful agent.".into(),
             model: "test".into(),

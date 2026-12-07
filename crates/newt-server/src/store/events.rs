@@ -139,7 +139,7 @@ pub enum AcceptError {
     #[error("an event with this id and different content was already accepted")]
     Conflict,
     #[error(transparent)]
-    Database(#[from] sqlx::Error),
+    Store(#[from] super::StoreError),
 }
 
 #[cfg(test)]

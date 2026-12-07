@@ -12,6 +12,7 @@ use newt_core::provider::{
 };
 use newt_server::backend::StaticBackend;
 use newt_server::runner::{Runner, RunnerConfig};
+use newt_server::store::LiveDetail;
 use newt_server::store::{InboundEvent, Store};
 use serde_json::json;
 use sqlx::PgPool;
@@ -53,10 +54,10 @@ impl Model for PanicsOnce {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_panicking_turn_releases_its_lease_and_the_event_runs_again_at_once(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let event: InboundEvent = serde_json::from_value(json!({ "id": "e1", "text": "hi" })).unwrap();
     store
-        .accept_event("assistant", "p1", &event, false)
+        .accept_event("assistant", "p1", &event, LiveDetail::default())
         .await
         .unwrap();
     let runner = Runner::builder(

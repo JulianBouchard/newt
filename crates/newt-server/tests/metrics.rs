@@ -10,6 +10,7 @@ use newt_server::http::{AppState, router};
 use newt_server::live::spawn_listener;
 use newt_server::runner::{Runner, RunnerConfig};
 use newt_server::store::Store;
+use newt_server::store::postgres::PgStore;
 use newt_server::testing::GatedModel;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -23,9 +24,11 @@ struct Harness {
 }
 
 async fn start(pool: &PgPool) -> Harness {
-    let store = Store::new(pool.clone()).with_max_pending(HashMap::from([("assistant".into(), 2)]));
+    let store = Store::new(
+        PgStore::new(pool.clone()).with_max_pending(HashMap::from([("assistant".into(), 2)])),
+    );
     let model = GatedModel::closed();
-    let (live, notifications) = spawn_listener(pool.clone()).await.unwrap();
+    let (live, notifications) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
     let runner = Runner::builder(
         store.clone(),
         StaticBackend {

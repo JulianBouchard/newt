@@ -16,6 +16,7 @@ use newt_core::provider::{
 use newt_server::backend::StaticBackend;
 use newt_server::live::spawn_listener;
 use newt_server::runner::{Runner, RunnerConfig};
+use newt_server::store::LiveDetail;
 use newt_server::store::{InboundEvent, Store};
 use serde_json::json;
 use sqlx::PgPool;
@@ -59,9 +60,9 @@ impl Model for CountingModel {
 }
 
 async fn instance(pool: &PgPool, calls: Arc<AtomicUsize>) -> Runner<StaticBackend, CountingModel> {
-    let (topics, _listener) = spawn_listener(pool.clone()).await.unwrap();
+    let (topics, _listener) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
     Runner::builder(
-        Store::new(pool.clone()),
+        Store::postgres(pool.clone()),
         StaticBackend {
             system: "You are a helpful agent.".into(),
             model: "test".into(),
@@ -99,7 +100,7 @@ async fn two_instances_answer_every_event_once_between_them(pool: PgPool) {
     let second = instance(&pool, Arc::clone(&second_calls)).await;
     let _first_loops = first.spawn_loops();
     let _second_loops = second.spawn_loops();
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
 
     for round in 0..EVENTS_PER_SESSION {
         for session in 0..SESSIONS {
@@ -108,7 +109,7 @@ async fn two_instances_answer_every_event_once_between_them(pool: PgPool) {
                     "assistant",
                     &format!("s{session:02}"),
                     &event(&format!("e{round}"), &marker(session, round)),
-                    false,
+                    LiveDetail::default(),
                 )
                 .await
                 .unwrap();

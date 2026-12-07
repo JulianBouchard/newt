@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 async fn start(pool: PgPool) -> String {
     let state = AppState {
-        store: Store::new(pool),
+        store: Store::postgres(pool),
         tokens: Arc::new(HashMap::from([(
             "assistant".to_owned(),
             "secret".to_owned(),

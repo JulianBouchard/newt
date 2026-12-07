@@ -31,7 +31,7 @@ pub struct Listen {
     pub listen: SocketAddr,
 }
 
-pub use newt_server::store::db::Database;
+pub use newt_server::store::database::Database;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]

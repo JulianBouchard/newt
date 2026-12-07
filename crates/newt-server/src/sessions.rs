@@ -61,7 +61,8 @@ pub enum CommitError {
     #[error("the lease moved to another owner or epoch; nothing was committed")]
     Fenced,
     #[error(transparent)]
-    Database(#[from] sqlx::Error),
+    Store(#[from] crate::store::StoreError),
 }
 
-pub type Owned<T, E = sqlx::Error> = Pin<Box<dyn Future<Output = Result<T, E>> + Send + 'static>>;
+pub type Owned<T, E = crate::store::StoreError> =
+    Pin<Box<dyn Future<Output = Result<T, E>> + Send + 'static>>;

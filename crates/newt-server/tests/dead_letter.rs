@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use newt_server::sessions::Lease;
+use newt_server::store::LiveDetail;
 use newt_server::store::{InboundEvent, Store};
 use serde_json::json;
 use sqlx::PgPool;
@@ -35,9 +36,9 @@ async fn journal_rows(pool: &PgPool) -> i64 {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_dead_letter_after_the_lease_moved_leaves_the_new_owners_turn_alone(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let accepted = store
-        .accept_event("assistant", "s", &event("e1"), false)
+        .accept_event("assistant", "s", &event("e1"), LiveDetail::default())
         .await
         .unwrap();
     let stale = claimed(&store, "first").await;
@@ -75,9 +76,9 @@ async fn a_dead_letter_after_the_lease_moved_leaves_the_new_owners_turn_alone(po
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_dead_letter_consumes_the_events_and_releases_the_session_in_one_step(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let accepted = store
-        .accept_event("assistant", "s", &event("e1"), false)
+        .accept_event("assistant", "s", &event("e1"), LiveDetail::default())
         .await
         .unwrap();
     let lease = claimed(&store, "first").await;

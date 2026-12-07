@@ -3,7 +3,7 @@ use crate::sessions::{Lease, Owned, TurnEnd};
 use serde_json::Value;
 use sqlx::types::Json;
 
-use crate::store::Store;
+use crate::store::postgres::PgStore;
 
 pub(super) const TURN_END_MAX_BACKOFF_SECONDS: f64 = 300.0;
 pub(super) const TURN_END_LEASE_SECONDS: f64 = 30.0;
@@ -22,12 +22,12 @@ pub(super) const DEAD_LETTER_TURN_END: &str = "insert into turn_ends (agent, key
          jsonb_build_object('id', i.event_id, 'meta', i.payload->'meta') order by i.id) \
        from inbox i where i.agent = $1 and i.key = $2 and i.id = any($5)), '[]'::jsonb))";
 
-impl Store {
+impl PgStore {
     /// Takes up to `limit` turn-end callbacks that are due and pushes their
     /// next attempt out, so another runner does not deliver them at the
     /// same time.
-    pub fn claim_turn_ends(&self, limit: i64) -> Owned<Vec<TurnEnd>> {
-        let pool = self.pool().clone();
+    pub(in crate::store::postgres) fn claim_turn_ends(&self, limit: i64) -> Owned<Vec<TurnEnd>> {
+        let pool = self.pool.clone();
         Box::pin(async move {
             let rows: Vec<(i64, String, Json<Value>, i32)> = sqlx::query_as(CLAIM_TURN_ENDS)
                 .bind(limit)
@@ -47,8 +47,8 @@ impl Store {
         })
     }
 
-    pub fn delete_turn_end(&self, id: i64) -> Owned<()> {
-        let pool = self.pool().clone();
+    pub(in crate::store::postgres) fn delete_turn_end(&self, id: i64) -> Owned<()> {
+        let pool = self.pool.clone();
         Box::pin(async move {
             sqlx::query("delete from turn_ends where id = $1")
                 .bind(id)
@@ -63,14 +63,14 @@ impl Store {
     /// drops the session's journal and releases the session, all while
     /// `lease` still holds it. False when another owner holds the session by
     /// now: then nothing changes.
-    pub fn dead_letter(
+    pub(in crate::store::postgres) fn dead_letter(
         &self,
         lease: &Lease,
         inbox_ids: Vec<i64>,
         reason: String,
         turn_end: Option<Value>,
     ) -> Owned<bool> {
-        let pool = self.pool().clone();
+        let pool = self.pool.clone();
         let lease = lease.clone();
         Box::pin(async move {
             let mut tx = pool.begin().await?;

@@ -81,6 +81,12 @@ fn settings(dir: &Path) -> anyhow::Result<Settings> {
             .clone_into(&mut settings.password);
     }
     settings.temporary = false;
+    // postgresql_embedded starts the server with `-F` (fsync off), which an
+    // OS crash can turn into a corrupt cluster. The speed comes from
+    // `synchronous_commit = off` (durability `relaxed`) instead.
+    settings
+        .configuration
+        .insert("fsync".to_owned(), "on".to_owned());
     settings.timeout = Some(COMMAND_TIMEOUT);
     Ok(settings)
 }

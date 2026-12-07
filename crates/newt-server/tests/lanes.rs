@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use newt_capabilities::workspace::Workspace;
 use newt_server::backend::StaticBackend;
 use newt_server::runner::{Runner, RunnerConfig};
+use newt_server::store::LiveDetail;
 use newt_server::store::{InboundEvent, Store};
 use newt_server::testing::GatedModel;
 use serde_json::json;
@@ -24,7 +25,7 @@ async fn until(what: &str, mut done: impl FnMut() -> bool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn background_turns_leave_the_reserved_slots_to_interactive_ones(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let model = GatedModel::closed();
     let runner = Runner::builder(
         store.clone(),
@@ -51,7 +52,7 @@ async fn background_turns_leave_the_reserved_slots_to_interactive_ones(pool: PgP
                 "assistant",
                 &format!("background-{index}"),
                 &event("e1", "background"),
-                false,
+                LiveDetail::default(),
             )
             .await
             .unwrap();
@@ -69,7 +70,12 @@ async fn background_turns_leave_the_reserved_slots_to_interactive_ones(pool: PgP
     assert_eq!(metrics.load().running, 3);
 
     store
-        .accept_event("assistant", "chat", &event("e1", "interactive"), false)
+        .accept_event(
+            "assistant",
+            "chat",
+            &event("e1", "interactive"),
+            LiveDetail::default(),
+        )
         .await
         .unwrap();
     until("the interactive turn to start", || {

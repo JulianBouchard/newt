@@ -188,7 +188,7 @@ pub(super) async fn finish_turn<B: Backend, M: Model>(
                 tracing::warn!(agent = %lease.agent, key = %lease.key, "lease lost before commit, turn discarded");
                 return Ok(false);
             }
-            Err(CommitError::Database(error)) => return Err(error.into()),
+            Err(CommitError::Store(error)) => return Err(error.into()),
         }
     }
     let Some(error) = failure else {

@@ -88,7 +88,7 @@ pub(crate) async fn compact_if_over_budget<B: Backend, M: Model>(
             tracing::warn!(agent = %lease.agent, key = %lease.key, "lease lost before the checkpoint was saved");
             return Ok(());
         }
-        Err(CommitError::Database(error)) => return Err(error.into()),
+        Err(CommitError::Store(error)) => return Err(error.into()),
     }
     let tokens_after = inner.store.compaction_state(lease).await?.tokens();
     tracing::info!(agent = %lease.agent, key = %lease.key, tokens_before, tokens_after, "checkpoint saved");

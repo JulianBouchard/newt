@@ -15,6 +15,7 @@ use newt_server::http::{AppState, router};
 use newt_server::live::{Topics, spawn_listener};
 use newt_server::runner::failures::{AfterFailure, FailedTurn, FailurePolicy, GiveUpAfter};
 use newt_server::runner::{Runner, RunnerConfig};
+use newt_server::store::LiveDetail;
 use newt_server::store::{InboundEvent, SessionStatus, Store};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -119,7 +120,7 @@ fn slow_runner(
     started: Arc<tokio::sync::Notify>,
 ) -> Runner<StaticBackend, ScriptedModel> {
     Runner::builder(
-        Store::new(pool.clone()),
+        Store::postgres(pool.clone()),
         StaticBackend {
             system: "You are a helpful agent.".into(),
             model: "test".into(),
@@ -161,11 +162,11 @@ async fn wait_for(
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_posted_event_runs_a_turn_and_commits_it(pool: PgPool) {
-    let (live, _listener) = spawn_listener(pool.clone()).await.unwrap();
+    let (live, _listener) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
     let runner = runner(&pool, vec![reply_and_end("Hello!")], false, live.clone());
     let _loops = runner.spawn_loops();
     let state = AppState {
-        store: Store::new(pool.clone()),
+        store: Store::postgres(pool.clone()),
         tokens: Arc::new(HashMap::from([(
             "assistant".to_owned(),
             "secret".to_owned(),
@@ -192,7 +193,7 @@ async fn a_posted_event_runs_a_turn_and_commits_it(pool: PgPool) {
         .unwrap();
     assert_eq!(response.status(), 202);
 
-    let store = Store::new(pool);
+    let store = Store::postgres(pool);
     let status = wait_for(&store, "t1", |s| {
         s.pending_events == 0 && s.lease_owner.is_none()
     })
@@ -212,13 +213,23 @@ async fn a_posted_event_runs_a_turn_and_commits_it(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn queued_events_are_all_processed(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     store
-        .accept_event("assistant", "t2", &event("e1", "one"), false)
+        .accept_event(
+            "assistant",
+            "t2",
+            &event("e1", "one"),
+            LiveDetail::default(),
+        )
         .await
         .unwrap();
     store
-        .accept_event("assistant", "t2", &event("e2", "two"), false)
+        .accept_event(
+            "assistant",
+            "t2",
+            &event("e2", "two"),
+            LiveDetail::default(),
+        )
         .await
         .unwrap();
     let runner = runner(
@@ -239,9 +250,9 @@ async fn queued_events_are_all_processed(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_failing_turn_backs_off_and_keeps_its_events(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     store
-        .accept_event("assistant", "t3", &event("e1", "hi"), false)
+        .accept_event("assistant", "t3", &event("e1", "hi"), LiveDetail::default())
         .await
         .unwrap();
     let silent = Message {
@@ -273,9 +284,9 @@ async fn a_failing_turn_backs_off_and_keeps_its_events(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_runner_that_lost_its_lease_cannot_commit(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     store
-        .accept_event("assistant", "t4", &event("e1", "hi"), false)
+        .accept_event("assistant", "t4", &event("e1", "hi"), LiveDetail::default())
         .await
         .unwrap();
     let runner = runner(
@@ -300,9 +311,9 @@ async fn a_runner_that_lost_its_lease_cannot_commit(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn the_sweeper_picks_up_an_orphaned_session(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     store
-        .accept_event("assistant", "t5", &event("e1", "hi"), false)
+        .accept_event("assistant", "t5", &event("e1", "hi"), LiveDetail::default())
         .await
         .unwrap();
     sqlx::query(
@@ -331,8 +342,8 @@ async fn the_sweeper_picks_up_an_orphaned_session(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_message_sent_mid_turn_joins_that_turn(pool: PgPool) {
-    let (live, _listener) = spawn_listener(pool.clone()).await.unwrap();
-    let store = Store::new(pool.clone());
+    let (live, _listener) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
+    let store = Store::postgres(pool.clone());
     let started = Arc::new(tokio::sync::Notify::new());
     let runner = slow_runner(
         &pool,
@@ -343,14 +354,24 @@ async fn a_message_sent_mid_turn_joins_that_turn(pool: PgPool) {
         Arc::clone(&started),
     );
     store
-        .accept_event("assistant", "t6", &event("e1", "roles in Lisbon"), false)
+        .accept_event(
+            "assistant",
+            "t6",
+            &event("e1", "roles in Lisbon"),
+            LiveDetail::default(),
+        )
         .await
         .unwrap();
 
     runner.wake("assistant", "t6");
     started.notified().await;
     store
-        .accept_event("assistant", "t6", &event("e2", "actually Berlin"), false)
+        .accept_event(
+            "assistant",
+            "t6",
+            &event("e2", "actually Berlin"),
+            LiveDetail::default(),
+        )
         .await
         .unwrap();
     let status = wait_for(&store, "t6", |s| {
@@ -409,13 +430,13 @@ impl newt_server::backend::Backend for PanicsOnce {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_session_whose_task_panics_recovers_after_its_lease_expires(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     store
-        .accept_event("assistant", "t7", &event("e1", "hi"), false)
+        .accept_event("assistant", "t7", &event("e1", "hi"), LiveDetail::default())
         .await
         .unwrap();
     let runner = Runner::builder(
-        Store::new(pool.clone()),
+        Store::postgres(pool.clone()),
         PanicsOnce {
             fired: std::sync::atomic::AtomicBool::new(false),
             inner: StaticBackend {
@@ -445,9 +466,9 @@ async fn a_session_whose_task_panics_recovers_after_its_lease_expires(pool: PgPo
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_turn_that_keeps_failing_is_dead_lettered(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     store
-        .accept_event("assistant", "t8", &event("e1", "hi"), false)
+        .accept_event("assistant", "t8", &event("e1", "hi"), LiveDetail::default())
         .await
         .unwrap();
     let runner = runner(&pool, Vec::new(), false, Topics::default());
@@ -532,7 +553,7 @@ impl newt_server::backend::Backend for Remembers {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn the_provider_state_carries_to_the_next_turn_and_each_turn_end_is_delivered(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let backend = Remembers {
         inner: StaticBackend {
             system: "You are a helpful agent.".into(),
@@ -560,13 +581,18 @@ async fn the_provider_state_carries_to_the_next_turn_and_each_turn_end_is_delive
             .unwrap();
 
     store
-        .accept_event("assistant", "s1", &first, false)
+        .accept_event("assistant", "s1", &first, LiveDetail::default())
         .await
         .unwrap();
     runner.wake("assistant", "s1");
     runner.idle().await;
     store
-        .accept_event("assistant", "s1", &event("e2", "again"), false)
+        .accept_event(
+            "assistant",
+            "s1",
+            &event("e2", "again"),
+            LiveDetail::default(),
+        )
         .await
         .unwrap();
     runner.wake("assistant", "s1");
@@ -610,7 +636,7 @@ async fn the_provider_state_carries_to_the_next_turn_and_each_turn_end_is_delive
 
 fn remembering_runner(pool: &PgPool, script: Vec<Message>) -> Runner<Remembers, ScriptedModel> {
     Runner::builder(
-        Store::new(pool.clone()),
+        Store::postgres(pool.clone()),
         Remembers {
             inner: StaticBackend {
                 system: "You are a helpful agent.".into(),
@@ -648,10 +674,10 @@ async fn turn_ends_left(pool: &PgPool) -> i64 {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_refused_turn_end_waits_for_its_backoff_and_is_sent_again(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let runner = remembering_runner(&pool, vec![reply_and_end("one")]);
     store
-        .accept_event("assistant", "s2", &event("e1", "hi"), false)
+        .accept_event("assistant", "s2", &event("e1", "hi"), LiveDetail::default())
         .await
         .unwrap();
     runner.wake("assistant", "s2");
@@ -677,10 +703,10 @@ async fn a_refused_turn_end_waits_for_its_backoff_and_is_sent_again(pool: PgPool
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_turn_end_refused_too_often_is_given_up(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let runner = remembering_runner(&pool, vec![reply_and_end("one")]);
     store
-        .accept_event("assistant", "s3", &event("e1", "hi"), false)
+        .accept_event("assistant", "s3", &event("e1", "hi"), LiveDetail::default())
         .await
         .unwrap();
     runner.wake("assistant", "s3");
@@ -728,15 +754,20 @@ impl newt_server::observe::events::Observer for Recorder {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn every_observer_sees_a_turns_events_and_its_commit(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     store
-        .accept_event("assistant", "t9", &event("e1", "one"), false)
+        .accept_event(
+            "assistant",
+            "t9",
+            &event("e1", "one"),
+            LiveDetail::default(),
+        )
         .await
         .unwrap();
     let first = Arc::new(Recorder::default());
     let second = Arc::new(Recorder::default());
     let runner = Runner::builder(
-        Store::new(pool.clone()),
+        Store::postgres(pool.clone()),
         StaticBackend {
             system: "You are a helpful agent.".into(),
             model: "test".into(),
@@ -785,13 +816,18 @@ impl FailurePolicy for GiveUpAtOnce {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_failure_policy_decides_when_a_turn_is_dead_lettered(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     store
-        .accept_event("assistant", "t10", &event("e1", "hi"), false)
+        .accept_event(
+            "assistant",
+            "t10",
+            &event("e1", "hi"),
+            LiveDetail::default(),
+        )
         .await
         .unwrap();
     let runner = Runner::builder(
-        Store::new(pool.clone()),
+        Store::postgres(pool.clone()),
         StaticBackend {
             system: "You are a helpful agent.".into(),
             model: "test".into(),

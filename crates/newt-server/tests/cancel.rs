@@ -36,13 +36,13 @@ async fn start(pool: &PgPool, lease_ttl: Duration, notifications: Notifications)
     let mut tasks = Vec::new();
     let topics = match notifications {
         Notifications::Postgres => {
-            let (topics, listener) = spawn_listener(pool.clone()).await.unwrap();
+            let (topics, listener) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
             tasks.push(listener);
             topics
         }
         Notifications::None => Topics::default(),
     };
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let model = GatedModel::closed();
     let runner = Runner::builder(
         store.clone(),

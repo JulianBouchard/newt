@@ -13,6 +13,7 @@ use newt_core::provider::{
 use newt_demo::{Demo, app};
 use newt_mcp::home::{HomeBackend, HomeServer};
 use newt_server::runner::{Runner, RunnerConfig};
+use newt_server::store::LiveDetail;
 use newt_server::store::{InboundEvent, Store};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -102,7 +103,7 @@ async fn until_idle(store: &Store) {
 async fn say(store: &Store, runner: &Runner<HomeBackend, Scripted>, id: &str, text: &str) {
     let event: InboundEvent = serde_json::from_value(json!({ "id": id, "text": text })).unwrap();
     store
-        .accept_event("assistant", "ana", &event, false)
+        .accept_event("assistant", "ana", &event, LiveDetail::default())
         .await
         .unwrap();
     runner.wake("assistant", "ana");
@@ -192,9 +193,9 @@ async fn converse(pool: PgPool, backend: HomeBackend) -> (Vec<String>, Vec<Strin
             json!({ "nothing_new": "task closed" }),
         )],
     ];
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let runner = Runner::builder(
-        Store::new(pool),
+        Store::postgres(pool),
         backend,
         Scripted {
             script: Mutex::new(script.into()),

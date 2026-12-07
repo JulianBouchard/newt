@@ -22,7 +22,8 @@ use newt_server::backend::{
 };
 use newt_server::runner::{Runner, RunnerConfig};
 use newt_server::sessions::{Lease, TurnCommit};
-use newt_server::store::fork::{Fork, fork, history};
+use newt_server::store::LiveDetail;
+use newt_server::store::fork::Fork;
 use newt_server::store::{InboundEvent, Store};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -201,7 +202,7 @@ impl Model for Recorder {
 
 fn runner(pool: &PgPool, provider: &Provider) -> Runner<Provider, Recorder> {
     Runner::builder(
-        Store::new(pool.clone()),
+        Store::postgres(pool.clone()),
         provider.clone(),
         Recorder::default(),
     )
@@ -231,7 +232,7 @@ async fn is_idle(store: &Store) -> bool {
 async fn send(store: &Store, id: &str, text: &str) {
     let event: InboundEvent = serde_json::from_value(json!({ "id": id, "text": text })).unwrap();
     store
-        .accept_event("assistant", "k", &event, false)
+        .accept_event("assistant", "k", &event, LiveDetail::default())
         .await
         .unwrap();
 }
@@ -271,7 +272,7 @@ async fn checkpoint_count(pool: &PgPool, key: &str) -> i64 {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_turns_model_and_efforts_apply_to_every_call_of_that_turn_only(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let provider = Provider::default();
     let runner = runner(&pool, &provider);
     say(&store, &runner, &provider, "one", Some(strong())).await;
@@ -317,7 +318,7 @@ async fn a_turns_model_and_efforts_apply_to_every_call_of_that_turn_only(pool: P
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_reset_hides_earlier_history_from_the_model_but_keeps_it_stored(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let provider = Provider::default();
     let runner = runner(&pool, &provider);
     say(&store, &runner, &provider, "one", None).await;
@@ -341,7 +342,7 @@ async fn a_reset_hides_earlier_history_from_the_model_but_keeps_it_stored(pool: 
         calls[3].history
     );
 
-    let entries = history(&pool, "assistant", "k").await.unwrap().unwrap();
+    let entries = store.read_history("assistant", "k").await.unwrap().unwrap();
     let texts: Vec<String> = entries
         .iter()
         .filter_map(|entry| entry.entry["parts"][0]["text"].as_str().map(str::to_owned))
@@ -365,7 +366,7 @@ async fn a_reset_hides_earlier_history_from_the_model_but_keeps_it_stored(pool: 
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_reset_turn_that_does_not_commit_resets_nothing(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let provider = Provider::default();
     let runner = runner(&pool, &provider);
     say(&store, &runner, &provider, "one", None).await;
@@ -392,7 +393,7 @@ async fn a_reset_turn_that_does_not_commit_resets_nothing(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_resumed_turn_keeps_the_model_and_reset_it_started_with(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let provider = Provider::default();
     let first = runner(&pool, &provider);
     say(&store, &first, &provider, "one", None).await;
@@ -431,7 +432,7 @@ async fn a_resumed_turn_keeps_the_model_and_reset_it_started_with(pool: PgPool) 
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn compaction_after_a_reset_only_sees_what_came_after_it(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let provider = Provider::default();
     let runner = runner(&pool, &provider);
     say(&store, &runner, &provider, "one", None).await;
@@ -478,28 +479,26 @@ async fn compaction_after_a_reset_only_sees_what_came_after_it(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_fork_keeps_a_reset_only_when_it_includes_the_reset_turn(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let provider = Provider::default();
     let runner = runner(&pool, &provider);
     say(&store, &runner, &provider, "one", None).await;
     say(&store, &runner, &provider, "two", Some(reset())).await;
 
-    let entries = history(&pool, "assistant", "k").await.unwrap().unwrap();
+    let entries = store.read_history("assistant", "k").await.unwrap().unwrap();
     let first_turn = entries[0].turn.clone();
     let second_turn = entries.last().unwrap().turn.clone();
     for (into, through) in [("before", &first_turn), ("through", &second_turn)] {
-        fork(
-            &pool,
-            Fork {
+        store
+            .fork(Fork {
                 agent: "assistant",
                 key: "k",
                 into_agent: "assistant",
                 into_key: into,
                 through_turn: Some(through),
-            },
-        )
-        .await
-        .unwrap();
+            })
+            .await
+            .unwrap();
     }
     assert_eq!(checkpoint_count(&pool, "before").await, 0);
     assert_eq!(checkpoint_count(&pool, "through").await, 1);
@@ -507,7 +506,7 @@ async fn a_fork_keeps_a_reset_only_when_it_includes_the_reset_turn(pool: PgPool)
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_resume_without_a_journaled_choice_ignores_what_turn_answers_now(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let provider = Provider::default();
     let first = runner(&pool, &provider);
     say(&store, &first, &provider, "one", None).await;
@@ -541,7 +540,7 @@ async fn a_resume_without_a_journaled_choice_ignores_what_turn_answers_now(pool:
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_commit_without_history_rows_does_not_reset(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     send(&store, "e1", "hello").await;
     let (lease, _) = store
         .claim("assistant", "k", "owner", Duration::from_secs(30))

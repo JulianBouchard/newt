@@ -12,6 +12,7 @@ use newt_core::provider::{
 use newt_server::backend::StaticBackend;
 use newt_server::live::spawn_listener;
 use newt_server::runner::{Runner, RunnerConfig};
+use newt_server::store::LiveDetail;
 use newt_server::store::{InboundEvent, Store};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -71,10 +72,10 @@ impl Model for Talker {
 }
 
 async fn live_frames(pool: &PgPool, agent: &str) -> Vec<Value> {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let event: InboundEvent = serde_json::from_value(json!({ "id": "e1", "text": "hi" })).unwrap();
     store
-        .accept_event(agent, "t1", &event, false)
+        .accept_event(agent, "t1", &event, LiveDetail::default())
         .await
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -95,9 +96,9 @@ async fn live_frames(pool: &PgPool, agent: &str) -> Vec<Value> {
 }
 
 async fn frames_with_opt_in(pool: PgPool, opted_in: bool) -> Vec<Value> {
-    let (live, _listener) = spawn_listener(pool.clone()).await.unwrap();
+    let (live, _listener) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
     let runner = Runner::builder(
-        Store::new(pool.clone()),
+        Store::postgres(pool.clone()),
         StaticBackend {
             system: "You are a helpful agent.".into(),
             model: "test".into(),

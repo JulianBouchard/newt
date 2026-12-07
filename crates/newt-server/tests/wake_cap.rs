@@ -6,6 +6,7 @@ use newt_capabilities::workspace::Workspace;
 use newt_server::backend::StaticBackend;
 use newt_server::observe::counters::Counter;
 use newt_server::runner::{Runner, RunnerConfig};
+use newt_server::store::LiveDetail;
 use newt_server::store::{InboundEvent, Store};
 use newt_server::testing::GatedModel;
 use serde_json::json;
@@ -17,7 +18,7 @@ fn event() -> InboundEvent {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn sessions_past_the_waiting_cap_stay_in_the_inbox_until_a_slot_frees(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let model = GatedModel::closed();
     let runner = Runner::builder(
         store.clone(),
@@ -40,7 +41,12 @@ async fn sessions_past_the_waiting_cap_stay_in_the_inbox_until_a_slot_frees(pool
     let _loops = runner.spawn_loops();
     for index in 0..6 {
         store
-            .accept_event("assistant", &format!("s{index}"), &event(), false)
+            .accept_event(
+                "assistant",
+                &format!("s{index}"),
+                &event(),
+                LiveDetail::default(),
+            )
             .await
             .unwrap();
     }

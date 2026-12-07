@@ -1,15 +1,16 @@
 #![expect(clippy::unwrap_used, reason = "tests fail loudly on setup errors")]
 
+use newt_server::store::LiveDetail;
 use newt_server::store::{InboundEvent, Store};
 use serde_json::json;
 use sqlx::PgPool;
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn batched_live_events_keep_gapless_ordered_sequence_numbers(pool: PgPool) {
-    let store = Store::new(pool);
+    let store = Store::postgres(pool);
     let event: InboundEvent = serde_json::from_value(json!({ "id": "e1", "text": "hi" })).unwrap();
     store
-        .accept_event("assistant", "k", &event, false)
+        .accept_event("assistant", "k", &event, LiveDetail::default())
         .await
         .unwrap();
     let before = store

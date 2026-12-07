@@ -164,11 +164,11 @@ impl<B: Backend, M: Model + 'static> Runner<B, M> {
             }
             Err(error) => tracing::error!(%error, "sweep could not list sessions"),
         }
-        let pool = self.inner.store.pool();
+        let connections = self.inner.store.connections();
         self.inner.emit(ServerEventKind::RunnerSample {
             running: self.inner.slots.running().len(),
-            pool_size: pool.size(),
-            pool_idle: pool.num_idle(),
+            pool_size: connections.size,
+            pool_idle: connections.idle,
             sweep_ms: elapsed_ms(started),
             woken,
         });

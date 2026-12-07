@@ -27,7 +27,9 @@ pub(super) async fn history(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     authorize(&state, &agent, &key, &headers)?;
-    let entries = crate::store::fork::history(state.store.pool(), &agent, &key)
+    let entries = state
+        .store
+        .read_history(&agent, &key)
         .await?
         .ok_or(ApiError::NotFound)?;
     Ok(Json(json!({ "entries": entries })).into_response())
@@ -47,26 +49,25 @@ pub(super) async fn fork(
     if let Some(turn) = &request.through_turn {
         input::no_nul(turn)?;
     }
-    let copied = crate::store::fork::fork(
-        state.store.pool(),
-        Fork {
+    let copied = state
+        .store
+        .fork(Fork {
             agent: &agent,
             key: &key,
             into_agent,
             into_key: &request.into,
             through_turn: request.through_turn.as_deref(),
-        },
-    )
-    .await
-    .map_err(|error| match error {
-        ForkError::NoSession => ApiError::NotFound,
-        ForkError::NoTurn => ApiError::Invalid("the session has no turn with that id"),
-        ForkError::Exists => ApiError::Conflict {
-            code: "session_exists",
-            message: "the target session already exists",
-        },
-        ForkError::Database(error) => ApiError::Internal(error),
-    })?;
+        })
+        .await
+        .map_err(|error| match error {
+            ForkError::NoSession => ApiError::NotFound,
+            ForkError::NoTurn => ApiError::Invalid("the session has no turn with that id"),
+            ForkError::Exists => ApiError::Conflict {
+                code: "session_exists",
+                message: "the target session already exists",
+            },
+            ForkError::Store(error) => ApiError::Internal(error),
+        })?;
     tracing::info!(agent, key, into_agent, into = %request.into, copied, "forked a session");
     Ok((
         StatusCode::CREATED,

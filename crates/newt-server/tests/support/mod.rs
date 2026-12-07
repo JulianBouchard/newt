@@ -41,7 +41,7 @@ pub const ERROR_CODES: &[(u16, &[&str])] = &[
 pub async fn start(pool: PgPool) -> String {
     let streaming = Arc::new(HashSet::from(["assistant".to_owned()]));
     let state = AppState {
-        store: Store::new(pool),
+        store: Store::postgres(pool),
         tokens: Arc::new(HashMap::from([
             ("assistant".to_owned(), "secret".to_owned()),
             ("other".to_owned(), "other-secret".to_owned()),

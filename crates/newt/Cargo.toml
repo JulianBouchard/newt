@@ -18,6 +18,8 @@ doc = false
 [features]
 default = ["embedded-postgres"]
 embedded-postgres = ["newt-server/embedded-postgres"]
+redb = ["newt-server/redb"]
+sled = ["newt-server/sled"]
 
 [dependencies]
 anyhow = "1.0.104"

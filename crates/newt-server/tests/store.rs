@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use newt_core::message::Message;
 use newt_server::sessions::{Lease, TurnCommit};
+use newt_server::store::LiveDetail;
 use newt_server::store::turn_start::NextTurn;
 use newt_server::store::{InboundEvent, Store};
 use serde_json::{Value, json};
@@ -54,9 +55,9 @@ async fn journal_rows(pool: &PgPool, key: &str) -> i64 {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_stale_owner_cannot_begin_a_turn(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let accepted = store
-        .accept_event("assistant", "s1", &event("e1", "hi"), false)
+        .accept_event("assistant", "s1", &event("e1", "hi"), LiveDetail::default())
         .await
         .unwrap();
     let lease = claimed(&store, "s1", "me").await;
@@ -73,9 +74,9 @@ async fn a_stale_owner_cannot_begin_a_turn(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_stale_owner_of_an_idle_session_releases_nothing(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     store
-        .accept_event("assistant", "s2", &event("e1", "hi"), false)
+        .accept_event("assistant", "s2", &event("e1", "hi"), LiveDetail::default())
         .await
         .unwrap();
     let lease = claimed(&store, "s2", "me").await;
@@ -101,9 +102,9 @@ async fn a_stale_owner_of_an_idle_session_releases_nothing(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn an_owner_with_nothing_to_do_releases_its_lease(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     store
-        .accept_event("assistant", "s3", &event("e1", "hi"), false)
+        .accept_event("assistant", "s3", &event("e1", "hi"), LiveDetail::default())
         .await
         .unwrap();
     let lease = claimed(&store, "s3", "me").await;
@@ -128,9 +129,9 @@ async fn an_owner_with_nothing_to_do_releases_its_lease(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_crashed_turn_resumes_with_exactly_the_events_it_started_on(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let first = store
-        .accept_event("assistant", "s4", &event("e1", "hi"), false)
+        .accept_event("assistant", "s4", &event("e1", "hi"), LiveDetail::default())
         .await
         .unwrap();
     let crashed = claimed(&store, "s4", "crashed").await;
@@ -140,7 +141,12 @@ async fn a_crashed_turn_resumes_with_exactly_the_events_it_started_on(pool: PgPo
         .unwrap()
         .unwrap();
     store
-        .accept_event("assistant", "s4", &event("e2", "later"), false)
+        .accept_event(
+            "assistant",
+            "s4",
+            &event("e2", "later"),
+            LiveDetail::default(),
+        )
         .await
         .unwrap();
     expire(&pool, "s4").await;
@@ -162,9 +168,9 @@ async fn a_crashed_turn_resumes_with_exactly_the_events_it_started_on(pool: PgPo
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn commits_number_history_contiguously_and_consume_their_events(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let accepted = store
-        .accept_event("assistant", "s5", &event("e1", "hi"), false)
+        .accept_event("assistant", "s5", &event("e1", "hi"), LiveDetail::default())
         .await
         .unwrap();
     let lease = claimed(&store, "s5", "me").await;
@@ -249,9 +255,9 @@ async fn commits_number_history_contiguously_and_consume_their_events(pool: PgPo
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_commit_saves_the_provider_state_and_queues_its_turn_end(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let first = store
-        .accept_event("assistant", "s6", &event("e1", "hi"), false)
+        .accept_event("assistant", "s6", &event("e1", "hi"), LiveDetail::default())
         .await
         .unwrap();
     let lease = claimed(&store, "s6", "me").await;
@@ -286,7 +292,12 @@ async fn a_commit_saves_the_provider_state_and_queues_its_turn_end(pool: PgPool)
         .await
         .unwrap();
     store
-        .accept_event("assistant", "s6", &event("e2", "again"), false)
+        .accept_event(
+            "assistant",
+            "s6",
+            &event("e2", "again"),
+            LiveDetail::default(),
+        )
         .await
         .unwrap();
 
@@ -321,9 +332,9 @@ async fn a_commit_saves_the_provider_state_and_queues_its_turn_end(pool: PgPool)
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_stale_commit_queues_no_turn_end_and_keeps_the_state(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     store
-        .accept_event("assistant", "s7", &event("e1", "hi"), false)
+        .accept_event("assistant", "s7", &event("e1", "hi"), LiveDetail::default())
         .await
         .unwrap();
     let lease = claimed(&store, "s7", "me").await;
@@ -359,9 +370,14 @@ fn with_meta(id: &str, channel: &str) -> InboundEvent {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_turn_end_lists_every_event_the_turn_consumed_with_its_meta(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let first = store
-        .accept_event("assistant", "s8", &with_meta("e1", "email"), false)
+        .accept_event(
+            "assistant",
+            "s8",
+            &with_meta("e1", "email"),
+            LiveDetail::default(),
+        )
         .await
         .unwrap();
     let lease = claimed(&store, "s8", "me").await;
@@ -371,7 +387,12 @@ async fn a_turn_end_lists_every_event_the_turn_consumed_with_its_meta(pool: PgPo
         .unwrap()
         .unwrap();
     let steered = store
-        .accept_event("assistant", "s8", &with_meta("e2", "sms"), false)
+        .accept_event(
+            "assistant",
+            "s8",
+            &with_meta("e2", "sms"),
+            LiveDetail::default(),
+        )
         .await
         .unwrap();
     store
@@ -404,9 +425,14 @@ async fn a_turn_end_lists_every_event_the_turn_consumed_with_its_meta(pool: PgPo
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn dead_lettered_events_queue_a_turn_end_saying_so(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let first = store
-        .accept_event("assistant", "s9", &with_meta("e1", "email"), false)
+        .accept_event(
+            "assistant",
+            "s9",
+            &with_meta("e1", "email"),
+            LiveDetail::default(),
+        )
         .await
         .unwrap();
     let lease = claimed(&store, "s9", "me").await;
@@ -448,21 +474,26 @@ async fn received_frame(pool: &PgPool, key: &str) -> Value {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn the_received_frame_carries_meta_only_for_agents_that_opt_in(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let with_meta: InboundEvent =
         serde_json::from_value(json!({ "id": "e1", "text": "hi", "meta": { "from": "ana" } }))
             .unwrap();
 
     store
-        .accept_event("assistant", "m1", &with_meta, true)
+        .accept_event("assistant", "m1", &with_meta, LiveDetail::from(true))
         .await
         .unwrap();
     store
-        .accept_event("assistant", "m2", &with_meta, false)
+        .accept_event("assistant", "m2", &with_meta, LiveDetail::default())
         .await
         .unwrap();
     store
-        .accept_event("assistant", "m3", &event("e1", "hi"), true)
+        .accept_event(
+            "assistant",
+            "m3",
+            &event("e1", "hi"),
+            LiveDetail::from(true),
+        )
         .await
         .unwrap();
 
@@ -476,9 +507,14 @@ async fn the_received_frame_carries_meta_only_for_agents_that_opt_in(pool: PgPoo
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn taking_over_an_expired_lease_counts_an_attempt_and_a_released_one_does_not(pool: PgPool) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     store
-        .accept_event("assistant", "crash", &event("e1", "hi"), false)
+        .accept_event(
+            "assistant",
+            "crash",
+            &event("e1", "hi"),
+            LiveDetail::default(),
+        )
         .await
         .unwrap();
     let first = claimed(&store, "crash", "a").await;

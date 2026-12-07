@@ -1,5 +1,5 @@
 use crate::sessions::{CommitError, Lease, Owned, PendingEvent, TurnCommit};
-use crate::store::seconds;
+use crate::store::postgres::seconds;
 use std::time::Duration;
 
 use newt_core::message::Message;
@@ -7,9 +7,12 @@ use serde_json::Value;
 use sqlx::types::Json;
 use sqlx::{PgConnection, PgPool};
 
-use crate::store::Store;
+use crate::store::postgres::PgStore;
 
-pub(crate) async fn fence(tx: &mut sqlx::PgConnection, lease: &Lease) -> Result<i64, CommitError> {
+pub(in crate::store::postgres) async fn fence(
+    tx: &mut sqlx::PgConnection,
+    lease: &Lease,
+) -> Result<i64, CommitError> {
     let row: Option<(Option<String>, i64, i64)> = sqlx::query_as(
         "select lease_owner, lease_epoch, next_history_seq from sessions \
          where agent = $1 and key = $2 for update",
@@ -48,7 +51,7 @@ pub(super) fn encode_messages(messages: &[Message]) -> Result<EncodedMessages, s
     Ok(encoded)
 }
 
-pub(crate) async fn insert_history(
+pub(in crate::store::postgres) async fn insert_history(
     tx: &mut sqlx::PgConnection,
     lease: &Lease,
     turn_id: &str,
@@ -152,7 +155,7 @@ pub(super) type PendingRow = (
     Option<Json<Value>>,
 );
 
-pub(crate) async fn pending_events_on(
+pub(in crate::store::postgres) async fn pending_events_on(
     connection: &mut PgConnection,
     lease: &Lease,
 ) -> Result<Vec<PendingEvent>, sqlx::Error> {
@@ -179,23 +182,26 @@ pub(crate) async fn pending_events_on(
         .collect())
 }
 
-impl Store {
-    pub fn pending_events(&self, lease: &Lease) -> Owned<Vec<PendingEvent>> {
-        let pool = self.pool().clone();
+impl PgStore {
+    pub(in crate::store::postgres) fn pending_events(
+        &self,
+        lease: &Lease,
+    ) -> Owned<Vec<PendingEvent>> {
+        let pool = self.pool.clone();
         let lease = lease.clone();
         Box::pin(async move {
             let mut connection = pool.acquire().await?;
-            pending_events_on(&mut connection, &lease).await
+            Ok(pending_events_on(&mut connection, &lease).await?)
         })
     }
 
-    pub fn commit_turn(
+    pub(in crate::store::postgres) fn commit_turn(
         &self,
         lease: &Lease,
         turn: TurnCommit,
         ttl: Duration,
     ) -> Owned<(), CommitError> {
-        let pool = self.pool().clone();
+        let pool = self.pool.clone();
         let lease = lease.clone();
         Box::pin(async move { commit(&pool, &lease, &turn, ttl).await })
     }

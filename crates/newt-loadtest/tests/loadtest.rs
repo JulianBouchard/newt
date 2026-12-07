@@ -69,11 +69,11 @@ async fn load_against_newt_completes_every_turn_without_a_real_model(pool: PgPoo
     )
     .unwrap();
     let config = ServerConfig::load(&config_path).unwrap();
-    let (live, _listener) = newt_server::live::spawn_listener(pool.clone())
+    let (live, _listener) = newt_server::live::spawn_listener(Store::postgres(pool.clone()))
         .await
         .unwrap();
     let runner = Runner::builder(
-        Store::new(pool.clone()),
+        Store::postgres(pool.clone()),
         HomeBackend::new(
             BTreeMap::from([(
                 "assistant".to_owned(),
@@ -94,7 +94,7 @@ async fn load_against_newt_completes_every_turn_without_a_real_model(pool: PgPoo
     .build();
     let _loops = runner.spawn_loops();
     let newt_url = listen(router(AppState {
-        store: Store::new(pool),
+        store: Store::postgres(pool),
         tokens: Arc::new(HashMap::from([("assistant".to_owned(), TOKEN.to_owned())])),
         live,
         shutdown: CancellationToken::new(),

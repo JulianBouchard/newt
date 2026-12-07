@@ -20,9 +20,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use serde_json::Value;
-use sqlx::PgPool;
 
-use crate::store::notify::{Listener, Notified};
+use crate::store::{Notifications, Notified, Store, StoreError};
 use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
 
@@ -289,16 +288,16 @@ impl Drop for Watch {
     }
 }
 
-pub async fn spawn_listener(pool: PgPool) -> Result<(Topics, JoinHandle<()>), sqlx::Error> {
+pub async fn spawn_listener(store: Store) -> Result<(Topics, JoinHandle<()>), StoreError> {
     let topics = Topics::default();
     let publisher = topics.clone();
-    let mut listener = Listener::connect(&pool).await?;
+    let mut listener = store.listen().await?;
     let task = tokio::spawn(async move {
         loop {
             if let Err(error) = forward(&mut listener, &publisher).await {
                 tracing::error!(%error, "live listener lost its connection, reconnecting");
                 tokio::time::sleep(RECONNECT_DELAY).await;
-                match Listener::connect(&pool).await {
+                match store.listen().await {
                     Ok(fresh) => {
                         listener = fresh;
                         publisher.wake_all();
@@ -311,7 +310,10 @@ pub async fn spawn_listener(pool: PgPool) -> Result<(Topics, JoinHandle<()>), sq
     Ok((topics, task))
 }
 
-async fn forward(listener: &mut Listener, publisher: &Topics) -> Result<(), sqlx::Error> {
+async fn forward(
+    listener: &mut Box<dyn Notifications>,
+    publisher: &Topics,
+) -> Result<(), StoreError> {
     loop {
         let (channel, topic) = match listener.next().await? {
             Notified::Live(payload) => {

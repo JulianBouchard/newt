@@ -24,7 +24,7 @@ pub(super) enum ApiError {
         message: &'static str,
     },
     InboxFull,
-    Internal(sqlx::Error),
+    Internal(crate::store::StoreError),
 }
 
 pub(super) fn error_response(status: StatusCode, code: &str, message: &str) -> Response {
@@ -87,13 +87,13 @@ impl From<AcceptError> for ApiError {
                 code: "event_id_conflict",
                 message: "an event with this id and different content was already accepted",
             },
-            AcceptError::Database(error) => Self::Internal(error),
+            AcceptError::Store(error) => Self::Internal(error),
         }
     }
 }
 
-impl From<sqlx::Error> for ApiError {
-    fn from(error: sqlx::Error) -> Self {
+impl From<crate::store::StoreError> for ApiError {
+    fn from(error: crate::store::StoreError) -> Self {
         Self::Internal(error)
     }
 }

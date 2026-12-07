@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use newt_server::http::{AppState, router};
 use newt_server::live::Topics;
+use newt_server::store::LiveDetail;
 use newt_server::store::{InboundEvent, Store};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -13,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 async fn serve(pool: PgPool) -> String {
     let state = AppState {
-        store: Store::new(pool),
+        store: Store::postgres(pool),
         tokens: Arc::new(HashMap::from([(
             "assistant".to_owned(),
             "secret".to_owned(),
@@ -67,10 +68,10 @@ async fn first_frames(base: &str, query: &str, count: usize) -> Vec<(Option<Stri
 }
 
 async fn session_with_frames_kept_from(pool: &PgPool, first_kept: i64) {
-    let store = Store::new(pool.clone());
+    let store = Store::postgres(pool.clone());
     let event: InboundEvent = serde_json::from_value(json!({ "id": "e1", "text": "hi" })).unwrap();
     store
-        .accept_event("assistant", "s", &event, false)
+        .accept_event("assistant", "s", &event, LiveDetail::default())
         .await
         .unwrap();
     let frames = (0..5)
@@ -139,7 +140,7 @@ async fn no_gap_when_the_cursor_is_current_or_a_fresh_start(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_gap_covers_frames_when_retention_deleted_all_of_them(pool: PgPool) {
     session_with_frames_kept_from(&pool, 100).await;
-    let store = Store::new(pool);
+    let store = Store::postgres(pool);
     assert_eq!(
         store.live_gap("assistant", "s", 2).await.unwrap(),
         Some((3, 6))

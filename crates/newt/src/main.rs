@@ -20,8 +20,7 @@ use newt_server::observe::events::{Record, ServerEvent, ServerEventKind, TurnEve
 use newt_server::observe::jsonl::JsonlSink;
 use newt_server::runner::failures::GiveUpAfter;
 use newt_server::runner::{Runner, RunnerConfig};
-use newt_server::store::Store;
-use newt_server::store::db;
+use newt_server::store::database;
 
 use newt::config::{ServerConfig, parse_headers};
 use newt::models::Routes;
@@ -64,8 +63,6 @@ async fn main() -> anyhow::Result<()> {
     });
     let otlp = otlp_sink(&config)?;
 
-    let database = db::connect_and_migrate(&config.database).await?;
-    let pool = database.pool.clone();
     let listener = TcpListener::bind(config.server.listen)
         .await
         .with_context(|| format!("binding {}", config.server.listen))?;
@@ -85,28 +82,26 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let access = agent_access(&config)?;
-    let (live_topics, listener_task) = live::spawn_listener(pool.clone())
+    let database = database::open(&config.database, access.max_pending).await?;
+    let store = database.store.clone();
+    let (live_topics, listener_task) = live::spawn_listener(store.clone())
         .await
-        .context("subscribing to Postgres notifications")?;
+        .context("subscribing to store notifications")?;
     let backend = HomeBackend::new(access.homes, config.models.keys().cloned());
-    let mut runner = Runner::builder(
-        Store::new(pool.clone()),
-        backend,
-        Routes::from_config(&config)?,
-    )
-    .config(RunnerConfig {
-        max_sessions: config.runner.max_sessions,
-        reserved_interactive: config.runner.reserved_interactive(),
-        max_waiting: config.runner.max_waiting(),
-        cache_key_buckets: config.runner.cache_key_buckets,
-        retention: config.retention.retention(),
-        ..RunnerConfig::default()
-    })
-    .failures(GiveUpAfter {
-        attempts: config.runner.give_up_after,
-    })
-    .live(live_topics.clone())
-    .live_stream(access.live_stream.clone());
+    let mut runner = Runner::builder(store.clone(), backend, Routes::from_config(&config)?)
+        .config(RunnerConfig {
+            max_sessions: config.runner.max_sessions,
+            reserved_interactive: config.runner.reserved_interactive(),
+            max_waiting: config.runner.max_waiting(),
+            cache_key_buckets: config.runner.cache_key_buckets,
+            retention: config.retention.retention(),
+            ..RunnerConfig::default()
+        })
+        .failures(GiveUpAfter {
+            attempts: config.runner.give_up_after,
+        })
+        .live(live_topics.clone())
+        .live_stream(access.live_stream.clone());
     if let Some((log, _)) = &jsonl {
         runner = runner.observe(log.clone());
     }
@@ -117,7 +112,7 @@ async fn main() -> anyhow::Result<()> {
     let loops = runner.spawn_loops();
     let shutdown = CancellationToken::new();
     let state = AppState {
-        store: Store::new(pool).with_max_pending(access.max_pending),
+        store,
         tokens: Arc::new(access.tokens),
         live: live_topics,
         shutdown: shutdown.clone(),
@@ -148,8 +143,7 @@ async fn main() -> anyhow::Result<()> {
         exporter.await.context("trace exporter panicked")?;
     }
     listener_task.abort();
-    database.pool.close().await;
-    drop(database);
+    database.close().await;
     Ok(())
 }
 

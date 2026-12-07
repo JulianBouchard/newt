@@ -1,0 +1,167 @@
+# Storage
+
+newt keeps each session's inbox, lease, turn journal, history, checkpoints and live feed in one store. Everything that reads or writes them goes through the `Storage` trait in `newt_server::store`; the runner and the HTTP API hold a `Store`, a cloneable handle on any backend. Three backends ship:
+
+| Backend | `[database]` | Build | Processes |
+|---|---|---|---|
+| Postgres (`store::postgres`) | `url_env = "..."` or `embedded = "dir"` | default | any number sharing one database |
+| redb (`store::kv::redb`) | `redb = "path/newt.redb"` | `--features redb` | one |
+| sled (`store::kv::sled`) | `sled = "path/newt.sled"` | `--features sled` | one |
+
+## The trait
+
+`Storage` is about 35 methods, one per thing the runner or the API needs: accept an event, claim a lease, read the next turn's work, begin a turn, append to its journal, commit it, compact, back off, deliver turn-ends, page the live feed, fork, prune, delete. Each takes plain arguments and returns a boxed future that owns them, so the trait is object-safe (`Store` is an `Arc<dyn Storage>`) and the runner can spawn its calls. A write that names a `Lease` happens only while that lease is still held at its epoch, which is what fences a turn that lost its lease.
+
+`listen()` subscribes to notifications: new inbox events, live frames and cancel requests. Postgres sends them with `pg_notify`, so every instance sharing the database hears them; the embedded backends keep them in the process.
+
+`tests/storage_contract.rs` is the definition the trait's docs describe: 24 scenarios that go through `Storage` only, run against every backend built in. A new backend is done when they pass.
+
+## The embedded backends
+
+redb and sled share one implementation, `store::kv::KvStore`. It holds newt's semantics, written once, over an `Engine` that only gets, puts, deletes and scans keys in one ordered keyspace inside a transaction that commits all or nothing. A key is a table tag, the session's agent and key (length-prefixed), and the row's own id as an order-preserving number, so a session's rows sit together and a prefix scan reads them in order. Rows are JSON. Two small indexes stand in for Postgres ones: the unconsumed inbox ids per session, and each event id's inbox row.
+
+- **redb**: a batch is one redb write transaction; reads are snapshots that never wait for a writer.
+- **sled** has no transaction that can scan, so a batch collects its changes in memory over the tree and applies them as one atomic sled batch. Applying takes a lock that reads take too, so a read of several keys never sees half a batch.
+
+**Group commit.** A durable commit (`durability = "full"`) is a flush to disk, and on macOS that is `F_FULLFSYNC`, about 3.5 ms. One flush per write caps a store at a few hundred writes a second, and a turn makes six durable writes (accept, claim, read the work, begin, commit, release). So writes commit in groups, as Postgres's WAL does: each write runs its own body, one at a time, into the open batch; the write that finds nobody else waiting commits the batch, and every write that arrived while it flushed joins the next one. A lone write commits at once, so a quiet store waits for nothing. A write whose body fails has its own changes undone from the batch (each write remembers what the keys it touches held before it) and the rest commit. `cargo run --release -p newt-server --features redb,sled,kv-profile --example store_burst -- redb 200 3` runs the store calls of 200 turns at once with no model and prints where the time went.
+
+Adding an engine means implementing `Engine` (`read`, `begin`), `Batch` (`commit`) and `Read`/`Write` (`get`, `range`, `put`, `delete`) for it: about 150 lines.
+
+## Durability
+
+`[database] durability` chooses whether a commit waits for the disk, on every backend:
+
+- **`full`** (the default with `url_env`): every commit is on disk before newt goes on. Postgres commits with `synchronous_commit = on`; redb and sled flush each group commit.
+- **`relaxed`** (the default for `embedded`, `redb` and `sled`): commits return without waiting, and a crash leaves the store consistent as of an earlier commit. What a crash can lose depends on where the commits wait for their flush:
+  - Postgres (`embedded` or `url_env`) commits with `synchronous_commit = off`: the commit is in Postgres's WAL buffers, in Postgres's own process, and its WAL writer writes it out within about 0.2 to 0.6 s. A crash of newt loses nothing; an OS crash or power cut loses at most those last commits.
+  - redb commits with `Durability::None` and sled without a flush: the newest commits are in newt's own memory until a background thread flushes them, every half second and on shutdown. Any crash of newt (a panic, the OOM killer, `kill -9`) loses at most that last half second, and so does an OS crash. In a test that posted 20 events and killed newt at once, redb kept none and sled 7; `embedded` Postgres kept all 20.
+
+Whatever the setting, the writes Postgres always makes with `synchronous_commit` off (journal batches that are not `durable`, live feed frames) do not wait for the disk on any backend.
+
+There is no `fsync = off`. Postgres with fsync off is as fast as `relaxed`, but an OS crash can corrupt the whole database instead of losing its last commits. `embedded` used to run that way (the crate that runs it starts Postgres with `-F`); it now runs with fsync on.
+
+What a flush costs depends on the platform. On macOS redb and sled flush with `F_FULLFSYNC`, which waits for the drive itself, about 3.5 ms; Postgres's default there is a plain `fsync`, which returns once the drive has the data in its cache, about 0.03 ms. So on a Mac `full` costs redb and sled far more than Postgres, and promises more. On Linux all three flush with `fsync`/`fdatasync`.
+
+`store_burst`, one session running turns back to back (time to the turn's first model call, from four store calls) and 200 sessions at once (3 rounds), on the same Mac:
+
+| | redb | sled | Postgres `embedded` | Postgres in OrbStack |
+|---|---|---|---|---|
+| `full`, 1 session: turn start p50 / p90 | 15.0 / 19.9 ms | 19.9 / 27.0 ms | 1.6 / 3.0 ms | 6.3 / 10.8 ms |
+| `relaxed`, 1 session: turn start p50 / p90 | 0.2 / 0.3 ms | 0.3 / 0.7 ms | 0.9 / 2.2 ms | 1.6 / 3.5 ms |
+| `full`, 200 sessions: wall time, turn start p90 | 0.50 s, 77 ms | 0.66 s, 82 ms | 0.23 s, 32 ms | 0.97 s, 212 ms |
+| `relaxed`, 200 sessions: wall time, turn start p90 | 0.22 s, 28 ms | 0.18 s, 20 ms | 0.24 s, 27 ms | 0.50 s, 98 ms |
+
+With `relaxed`, a turn on redb or sled starts in a fraction of a millisecond of store time: the store runs in newt's process, with no connection or round trip.
+
+## The store alone
+
+`examples/store_burst`: 200 sessions post at once and run their turn's store calls back to back, 3 rounds, no model and no tools (8,400 store writes, 3,600 of them durable), with `durability = "full"`.
+
+| | Postgres | redb, one flush per write | redb, group commit | sled, one flush per write | sled, group commit |
+|---|---|---|---|---|---|
+| Wall time | 2.8 s | 13.7 s | 0.49 s | 48.5 s | 0.80 s |
+| Commits to disk | | 3,600 | 82 | 3,600 | 98 |
+| Turn's first four calls p50 / p90 | 549 / 1,281 ms | 2,588 / 2,898 ms | 49 / 67 ms | 4,367 / 6,898 ms | 82 / 86 ms |
+
+Without group commit, redb spent 13.3 of its 13.7 s in 3.7 ms flushes and 0.2 s on everything else, and sled's batches queued behind its own flushes. Postgres here is limited by its pool of 20 connections, which the binary's default (10) would halve.
+
+## Throughput
+
+`store_burst` with `NEWT_STORE_SECONDS=10`: N sessions each run turns back to back for 10 seconds, every turn in a new session (14 store calls: accept, claim, read the work, begin, four journal batches and four live frames, commit, release), no model. Turns per second, on the same Mac with a load average around 12 from other work:
+
+| Concurrency | 1 | 10 | 50 | 200 | 1,000 |
+|---|---|---|---|---|---|
+| `embedded`, `relaxed` | 672 | 2,759 | 2,789 | 2,774 | 2,614 |
+| `embedded`, `full` | 707 | 2,462 | 2,754 | 2,528 | 2,363 |
+| redb, `relaxed` | 1,665 | 2,392 | 2,715 | 2,345 | 2,449 |
+| redb, `full` | 44 | 114 | 359 | 953 | 1,197 |
+| sled, `relaxed` | 19 | 76 | 388 | 1,222 | 2,667 |
+| Postgres in OrbStack, `full` | 132 | 352 | 357 | 352 | 538 |
+
+Turn p99 at 200 sessions: `embedded` about 100 ms, redb `relaxed` 209 ms, redb `full` 264 ms.
+
+- Every store tops out near 2,500 to 2,800 turns a second, about 38,000 store calls. Stores as different as these meeting at one ceiling points at something they share, most likely the laptop's CPU, which the harness and other work were using too; a quiet machine is needed to find each store's own limit.
+- `embedded` reaches it with 10 sessions, `full` or `relaxed`: Postgres group-commits its WAL, and on macOS its default flush does not wait for the drive. redb `relaxed` is the fastest for one session (0.4 ms a turn) since it has no round trip to another process.
+- redb `full` pays `F_FULLFSYNC` on every group commit and climbs only as batches grow.
+- sled stalls: a single turn waited up to 2 minutes behind sled's own flush at low concurrency, so its low-concurrency numbers are those stalls.
+- Postgres in OrbStack stays near 350 turns a second: every call crosses into the VM.
+
+## Under load
+
+`scripts/bench.sh`'s workload (fake model, mock app, driver; no provider) with each backend at its default durability, 200 sessions and 3 turns, on an Apple M5 Pro (15 cores, 24 GB) on 2026-12-06: Postgres 18 in OrbStack through `url_env` (`full`), `embedded` Postgres, redb and sled (`relaxed`), each with a fresh store. Other work on the machine left a load average of 4 to 16 during the runs, so read single milliseconds as noise. Every run completed 600 of 600 turns with no failures and 3,891 model calls; the one warning in each is the mock app's 90-second tool timeout.
+
+**Steady** (sessions start over 60 s, a person pauses 20 to 90 s between messages):
+
+| | Postgres, `full` | `embedded`, `relaxed` | redb, `relaxed` | sled, `relaxed` |
+|---|---|---|---|---|
+| Read receipt p50 / p90 / p99 | 5 / 10 / 24 ms | 1 / 1 / 4 ms | 0 / 1 / 5 ms | 0 / 1 / 11 ms |
+| Event to turn start p50 / p90 / p99 | 15 / 23 / 39 ms | 2 / 4 / 10 ms | 1 / 2 / 10 ms | 1 / 2 / 24 ms |
+| newt CPU time | 0:22 | 0:15 | 0:19 | 0:29 |
+| newt resident memory | 23 MiB | 23 MiB | 24 MiB | 28 MiB |
+| Store on disk | 20 MB | 93 MB | 17 MB | 15 MB |
+
+**Burst** (every session posts at once, then 2 s after each turn):
+
+| | Postgres, `full` | `embedded`, `relaxed` | redb, `relaxed` | sled, `relaxed` |
+|---|---|---|---|---|
+| Read receipt p50 / p90 / p99 | 5 / 311 / 350 ms | 1 / 17 / 18 ms | 1 / 20 / 21 ms | 1 / 12 / 104 ms |
+| Event to turn start p50 / p90 / p99 | 15 / 480 / 482 ms | 2 / 87 / 91 ms | 2 / 81 / 86 ms | 2 / 34 / 106 ms |
+| newt CPU time | 0:16 | 0:12 | 0:21 | 0:28 |
+| newt resident memory | 30 MiB | 29 MiB | 33 MiB | 63 MiB |
+
+With `full` and before group commit, the same burst started turns at p90 2,695 ms on redb and 8,354 ms on sled; with `full` and group commit, at 78 and 88 ms.
+
+newt's CPU and memory include the store for redb and sled, which run inside newt; Postgres's own CPU and memory, `embedded` included, are in their own processes and not counted. The `embedded` data directory is mostly Postgres's own catalog and WAL, which is why it is the largest on disk.
+
+The background flush runs beside writes: sled's `flush()` can take seconds now and then, and while it went through group commit every write waited for it (steady p99 2,112 ms on sled); flushing outside the group brought that to 24 ms.
+
+## At 1,000 sessions
+
+The same workload in a Linux container with 2 CPUs and 2 GB on the same Mac (OrbStack), store files inside the container, `[runner] max_sessions = 1000`, one run per cell, on 2026-12-06.
+
+**Real speed** (1,000 sessions, three turns each, starts over 60 s, 20 to 90 s between turns; about 7.6 turns a second). Every cell completed 3,000 of 3,000 turns:
+
+| | `embedded`, `relaxed` | redb, `relaxed` | redb, `full` |
+|---|---|---|---|
+| newt time per turn p50 / p99 | 230 / 1,046 ms | 246 / 1,076 ms | 248 / 1,040 ms |
+| Turn start p99 | 21 ms | 67 ms | 129 ms |
+| CPU per turn | 32 ms | 29 ms | 28 ms |
+| Peak memory | 546 MiB | 499 MiB | 505 MiB |
+
+**Saturation** (model and tools 1,000 times faster than real, no waits, ten turns per session; not real speed). Turns a second:
+
+| Sessions | 10 | 100 | 1,000 |
+|---|---|---|---|
+| `embedded`, `relaxed` | 26.5 | 77.7 | 64.7 |
+| redb, `relaxed` | 25.0 | 73.1 | 61.3 |
+| redb, `full` | 24.4 | 77.8 | 31.2 |
+
+- At real speed the three are level on time per turn; `embedded` starts turns fastest at p99.
+- At 100 sessions all three reach the same rate while using 0.7 to 0.9 of the 2 CPUs, so the limit there is outside the store, likely the fake model, mock app and driver sharing the machine.
+- At 1,000 sessions every cell used about 1.0 CPU of 2 and the rate fell; redb `full` halved, with CPU per turn doubling (32 ms against 16). Peak memory reached 1.4 to 1.6 GiB of the 2 GiB limit, against about 0.3 GiB at 100 sessions. Both are open: something in newt may run on one thread at that load, and memory grows with busy sessions.
+- `kill -9` was not measured in these runs; the counts under Durability stand.
+
+## Choosing one
+
+**Postgres through `url_env`**
+- The only one several newt instances can share: leases fence across machines and `pg_notify` reaches every instance.
+- `full` by default: every commit on disk. The slowest here, from the round trip to a server and waiting for the disk; under a burst it also waits for its connection pool (20 here, 10 by default).
+- A server to run, back up and upgrade.
+
+**`embedded` Postgres**
+- One machine, nothing to install; Postgres runs as newt's child process. Within a millisecond or two of redb, with the least newt CPU (Postgres's own is not counted).
+- `relaxed` by default and fsync on: a crash of newt loses nothing, an OS crash at most the last commits.
+- The largest on disk and a second process; the Postgres binaries are downloaded on the first start.
+
+**redb**
+- One file inside newt's process: the fastest in steady use and as fast as `embedded` under a burst.
+- With `relaxed`, any crash of newt loses the last half second of commits, accepted events included; with `full` nothing, at about 4 ms per write on a Mac, and at 1,000 busy sessions half the turns a second of `relaxed`.
+- Maintained, pure Rust, real write transactions, reads that never wait for a writer.
+- One process only.
+
+**sled**
+- As fast as redb at the median; a longer tail (its flushes and a lock reads share with writes) and twice redb's memory under a burst.
+- 0.34.7 (2021) is its last stable release, the 1.0 line is still alpha, and it pulls two crates RustSec marks unmaintained (`fxhash`, `instant`), which `cargo deny` would flag in a build with the feature.
+- One process only.
+
+For one machine, `embedded`, which `server.example.toml` uses: within a millisecond or two of redb, and a crash of newt loses nothing. redb with `relaxed` when you want the last millisecond and the last half second may go on a crash. For more than one instance, or every commit on disk, Postgres.
