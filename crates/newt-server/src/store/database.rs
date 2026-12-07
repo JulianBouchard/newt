@@ -84,10 +84,32 @@ pub async fn open<S: std::hash::BuildHasher>(
 ) -> anyhow::Result<Opened> {
     let max_pending: HashMap<String, usize> = max_pending.into_iter().collect();
     if let Some(path) = &config.redb {
-        return open_redb(path, max_pending, config.durability());
+        #[cfg(feature = "redb")]
+        return Ok(open_kv(
+            super::kv::redb::Redb::open(path)
+                .map_err(|error| anyhow::anyhow!("opening redb at {}: {error}", path.display()))?,
+            max_pending,
+            config.durability(),
+        ));
+        #[cfg(not(feature = "redb"))]
+        bail!(
+            "this newt was built without the redb feature, so it cannot open {}",
+            path.display()
+        );
     }
     if let Some(path) = &config.sled {
-        return open_sled(path, max_pending, config.durability());
+        #[cfg(feature = "sled")]
+        return Ok(open_kv(
+            super::kv::sled::Sled::open(path)
+                .map_err(|error| anyhow::anyhow!("opening sled at {}: {error}", path.display()))?,
+            max_pending,
+            config.durability(),
+        ));
+        #[cfg(not(feature = "sled"))]
+        bail!(
+            "this newt was built without the sled feature, so it cannot open {}",
+            path.display()
+        );
     }
     let connected = db::connect_and_migrate(config).await?;
     Ok(Opened {
@@ -96,58 +118,18 @@ pub async fn open<S: std::hash::BuildHasher>(
     })
 }
 
-#[cfg(feature = "redb")]
-fn open_redb(
-    path: &std::path::Path,
+#[cfg(any(feature = "redb", feature = "sled"))]
+fn open_kv(
+    engine: impl super::kv::Engine,
     max_pending: HashMap<String, usize>,
     durability: Durability,
-) -> anyhow::Result<Opened> {
-    use super::kv::{KvStore, redb::Redb};
-    let engine = Redb::open(path)
-        .map_err(|error| anyhow::anyhow!("opening redb at {}: {error}", path.display()))?;
-    Ok(Opened {
+) -> Opened {
+    Opened {
         store: Store::new(
-            KvStore::new(engine)
+            super::kv::KvStore::new(engine)
                 .with_max_pending(max_pending)
                 .with_durability(durability),
         ),
         postgres: None,
-    })
-}
-
-#[cfg(not(feature = "redb"))]
-fn open_redb(
-    _path: &std::path::Path,
-    _: HashMap<String, usize>,
-    _: Durability,
-) -> anyhow::Result<Opened> {
-    bail!("this newt was built without the redb feature")
-}
-
-#[cfg(feature = "sled")]
-fn open_sled(
-    path: &std::path::Path,
-    max_pending: HashMap<String, usize>,
-    durability: Durability,
-) -> anyhow::Result<Opened> {
-    use super::kv::{KvStore, sled::Sled};
-    let engine = Sled::open(path)
-        .map_err(|error| anyhow::anyhow!("opening sled at {}: {error}", path.display()))?;
-    Ok(Opened {
-        store: Store::new(
-            KvStore::new(engine)
-                .with_max_pending(max_pending)
-                .with_durability(durability),
-        ),
-        postgres: None,
-    })
-}
-
-#[cfg(not(feature = "sled"))]
-fn open_sled(
-    _path: &std::path::Path,
-    _: HashMap<String, usize>,
-    _: Durability,
-) -> anyhow::Result<Opened> {
-    bail!("this newt was built without the sled feature")
+    }
 }

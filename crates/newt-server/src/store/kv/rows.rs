@@ -14,7 +14,11 @@ pub(super) fn now_ms() -> i64 {
     let elapsed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default();
-    i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+    millis(elapsed)
+}
+
+pub(super) fn millis(duration: std::time::Duration) -> i64 {
+    i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
 }
 
 pub(super) fn after_seconds(now: i64, seconds: f64) -> i64 {
@@ -222,7 +226,7 @@ pub(super) fn put_session(
 
 /// The next value of a counter, starting at 1.
 pub(super) fn next_id(write: &mut dyn Write, counter: &[u8]) -> Result<i64, StoreError> {
-    let next = get::<i64>(write.as_read(), counter)?.unwrap_or(0) + 1;
+    let next = get::<i64>(&*write, counter)?.unwrap_or(0) + 1;
     put(write, counter, &next)?;
     Ok(next)
 }
@@ -294,7 +298,7 @@ pub(super) fn delete_all(
     agent: &str,
     key: &str,
 ) -> Result<u64, StoreError> {
-    let rows = write.as_read().scan(&keys::session(table, agent, key))?;
+    let rows = write.scan(&keys::session(table, agent, key))?;
     for (row_key, _) in &rows {
         write.delete(row_key)?;
     }
@@ -318,7 +322,7 @@ pub(super) fn consume(
     sorted.dedup();
     for id in sorted {
         let row_key = keys::numbered(keys::INBOX, agent, key, id);
-        let Some(mut row) = get::<InboxRow>(write.as_read(), &row_key)? else {
+        let Some(mut row) = get::<InboxRow>(&*write, &row_key)? else {
             continue;
         };
         if row.consumed_at.is_none() {

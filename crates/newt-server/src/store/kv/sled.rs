@@ -117,10 +117,6 @@ impl Write for Transaction {
         self.changes.insert(key.to_vec(), None);
         Ok(())
     }
-
-    fn as_read(&self) -> &dyn Read {
-        self
-    }
 }
 
 impl Batch for Transaction {

@@ -18,7 +18,7 @@ impl KvStore {
             return Ok(None);
         }
         let last = self.write(false, |write| {
-            let mut session = rows::session(write.as_read(), agent, key)?
+            let mut session = rows::session(&*write, agent, key)?
                 .ok_or_else(|| StoreError::new("no such session"))?;
             let now = now_ms();
             for event in events {

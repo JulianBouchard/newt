@@ -75,8 +75,6 @@ pub trait Write: Read {
     fn put(&mut self, key: &[u8], value: &[u8]) -> Result<(), StoreError>;
 
     fn delete(&mut self, key: &[u8]) -> Result<(), StoreError>;
-
-    fn as_read(&self) -> &dyn Read;
 }
 
 /// The key-value store under a [`KvStore`]. Write transactions run one at a
@@ -214,7 +212,8 @@ impl KvStore {
     }
 }
 
-/// Commits an empty batch durably, which puts every earlier commit on disk.
+/// Puts every earlier commit on disk, if any commit since the last flush
+/// skipped the disk.
 fn flush(engine: &dyn Engine, unflushed: &AtomicBool) -> Result<(), StoreError> {
     if unflushed.swap(false, Ordering::AcqRel) {
         engine.flush()?;
@@ -239,13 +238,6 @@ fn spawn_flusher(engine: Weak<dyn Engine>, unflushed: Arc<AtomicBool>) {
         });
     if let Err(error) = spawned {
         tracing::error!(%error, "could not start the store's flusher; commits wait for the disk");
-    }
-}
-
-impl super::Store {
-    /// A store on an embedded engine with no per-agent caps.
-    pub fn embedded(engine: impl Engine) -> Self {
-        Self::new(KvStore::new(engine))
     }
 }
 

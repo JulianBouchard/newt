@@ -94,10 +94,6 @@ impl Write for Transaction {
         self.table()?.remove(key).map_err(StoreError::new)?;
         Ok(())
     }
-
-    fn as_read(&self) -> &dyn Read {
-        self
-    }
 }
 
 impl Batch for Transaction {

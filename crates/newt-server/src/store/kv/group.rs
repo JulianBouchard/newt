@@ -213,10 +213,6 @@ impl Write for Savepoint<'_> {
         self.remember(key)?;
         self.batch.delete(key)
     }
-
-    fn as_read(&self) -> &dyn Read {
-        self
-    }
 }
 
 #[cfg(test)]
@@ -277,10 +273,6 @@ mod tests {
             self.changes.insert(key.to_vec(), None);
             Ok(())
         }
-
-        fn as_read(&self) -> &dyn Read {
-            self
-        }
     }
 
     impl Batch for Open {
@@ -325,7 +317,7 @@ mod tests {
                 std::thread::spawn(move || {
                     group.write(&*engine, true, |write| {
                         write.put(&[b'k', index], b"written")?;
-                        let before = write.as_read().get(b"shared")?;
+                        let before = write.get(b"shared")?;
                         write.put(b"shared", &[index])?;
                         if index % 2 == 1 {
                             return Err(StoreError::new("odd writes fail"));

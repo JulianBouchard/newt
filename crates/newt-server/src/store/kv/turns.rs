@@ -16,7 +16,7 @@ use crate::store::checkpoints::{CompactionState, LiveRow};
 use crate::store::journal::{entry_kind, open_turn_from};
 use crate::store::turn_start::{Begun, NextTurn};
 
-const MAX_COMPACTION_BACKOFF_SECONDS: f64 = 86_400.0;
+use crate::store::{MAX_COMPACTION_BACKOFF_SECONDS, estimate_tokens};
 
 fn pending_event(row: &InboxRow) -> PendingEvent {
     PendingEvent {
@@ -70,8 +70,8 @@ fn append_history(
 ) -> Result<i64, StoreError> {
     let mut seq = seq;
     for message in messages {
-        let entry = serde_json::to_string(message).map_err(StoreError::new)?;
-        let tokens = i32::try_from(entry.len() / 4).unwrap_or(i32::MAX);
+        let entry = serde_json::to_value(message).map_err(StoreError::new)?;
+        let tokens = i32::try_from(estimate_tokens(&entry.to_string())).unwrap_or(i32::MAX);
         rows::put(
             write,
             &keys::numbered(keys::HISTORY, &lease.agent, &lease.key, seq),
@@ -79,7 +79,7 @@ fn append_history(
                 seq,
                 turn_id: turn_id.to_owned(),
                 kind: "message".to_owned(),
-                entry: serde_json::from_str(&entry).map_err(StoreError::new)?,
+                entry,
                 tokens,
                 created_at: now,
             },
@@ -93,8 +93,8 @@ impl KvStore {
     pub(super) fn next_turn_or_release(&self, lease: &Lease) -> Result<NextTurn, StoreError> {
         let (released, journal, inbox, state) = self.write(true, |write| {
             let (agent, key) = (lease.agent.as_str(), lease.key.as_str());
-            let session = rows::session(write.as_read(), agent, key)?;
-            let journal = rows::journal(write.as_read(), agent, key)?;
+            let session = rows::session(&*write, agent, key)?;
+            let journal = rows::journal(&*write, agent, key)?;
             let Some(mut session) = session else {
                 return Ok((false, journal, Vec::new(), None));
             };
@@ -103,13 +103,13 @@ impl KvStore {
                 rows::put_session(write, agent, key, &session)?;
                 return Ok((true, journal, Vec::new(), None));
             }
-            let mut inbox = rows::pending(write.as_read(), agent, key)?;
+            let mut inbox = rows::pending(&*write, agent, key)?;
             for row in journal.iter().filter(|row| row.kind == "start") {
                 let ids: Vec<i64> = serde_json::from_value(row.payload["inbox_ids"].clone())
                     .map_err(StoreError::new)?;
                 for id in ids {
                     if !inbox.iter().any(|pending| pending.id == id) {
-                        inbox.extend(rows::inbox_row(write.as_read(), agent, key, id)?);
+                        inbox.extend(rows::inbox_row(&*write, agent, key, id)?);
                     }
                 }
             }
@@ -156,8 +156,8 @@ impl KvStore {
         self.write(true, |write| {
             let (agent, key) = (lease.agent.as_str(), lease.key.as_str());
             if fresh {
-                let holds = rows::session(write.as_read(), agent, key)?
-                    .is_some_and(|session| session.holds(lease));
+                let holds =
+                    rows::session(&*write, agent, key)?.is_some_and(|session| session.holds(lease));
                 if !holds {
                     return Ok(None);
                 }
@@ -173,7 +173,7 @@ impl KvStore {
                     },
                 )?;
             }
-            Ok(Some((history(write.as_read(), agent, key)?, 0)))
+            Ok(Some((history(&*write, agent, key)?, 0)))
         })
     }
 
@@ -186,7 +186,7 @@ impl KvStore {
         durable: bool,
     ) -> Result<bool, StoreError> {
         self.write(durable, |write| {
-            let holds = rows::session(write.as_read(), &lease.agent, &lease.key)?
+            let holds = rows::session(&*write, &lease.agent, &lease.key)?
                 .is_some_and(|session| session.holds(lease));
             if !holds {
                 return Ok(false);
@@ -227,7 +227,7 @@ impl KvStore {
         self.write_with(true, |write| {
             let (agent, key) = (lease.agent.as_str(), lease.key.as_str());
             let now = now_ms();
-            let Some(mut session) = rows::session(write.as_read(), agent, key)? else {
+            let Some(mut session) = rows::session(&*write, agent, key)? else {
                 return Err(CommitError::Fenced);
             };
             if !session.holds(lease) {
@@ -259,7 +259,7 @@ impl KvStore {
             let consumed =
                 rows::consume(write, agent, key, &mut session, &turn.consumed, now, None)?;
             rows::put_session(write, agent, key, &session)?;
-            for row in rows::journal(write.as_read(), agent, key)? {
+            for row in rows::journal(&*write, agent, key)? {
                 if row.turn_id == turn.turn_id {
                     write.delete(&keys::journal(agent, key, &row.turn_id, row.seq))?;
                 }
@@ -291,7 +291,7 @@ impl KvStore {
                 })
                 .collect();
             let (checkpoint_tokens, open_commitments) = latest.map_or((0, Vec::new()), |latest| {
-                let tokens = i64::try_from(latest.summary.len() / 4).unwrap_or(i64::MAX);
+                let tokens = i64::try_from(estimate_tokens(&latest.summary)).unwrap_or(i64::MAX);
                 let commitments = serde_json::from_value::<Checkpoint>(latest.snapshot)
                     .map(|checkpoint| checkpoint.commitments)
                     .unwrap_or_default();
@@ -319,7 +319,7 @@ impl KvStore {
         self.write_with(true, |write| {
             let (agent, key) = (lease.agent.as_str(), lease.key.as_str());
             let now = now_ms();
-            let Some(mut session) = rows::session(write.as_read(), agent, key)? else {
+            let Some(mut session) = rows::session(&*write, agent, key)? else {
                 return Err(CommitError::Fenced);
             };
             if !session.holds(lease) {
@@ -334,7 +334,7 @@ impl KvStore {
                 now,
             )?;
             let checkpoint_key = keys::numbered(keys::CHECKPOINT, agent, key, through_seq);
-            if write.as_read().get(&checkpoint_key)?.is_some() {
+            if write.get(&checkpoint_key)?.is_some() {
                 return Err(StoreError::new("a checkpoint through that seq already exists").into());
             }
             rows::put(
@@ -361,7 +361,7 @@ impl KvStore {
     ) -> Result<i32, StoreError> {
         self.write(true, |write| {
             let (agent, key) = (lease.agent.as_str(), lease.key.as_str());
-            let mut session = rows::session(write.as_read(), agent, key)?
+            let mut session = rows::session(&*write, agent, key)?
                 .ok_or_else(|| StoreError::new("no such session"))?;
             let backoff = (base_seconds * 2_f64.powi(session.compaction_failures))
                 .min(MAX_COMPACTION_BACKOFF_SECONDS);
@@ -381,7 +381,7 @@ fn put_journal_row(
     row: &JournalRow,
 ) -> Result<(), StoreError> {
     let row_key = keys::journal(&lease.agent, &lease.key, &row.turn_id, row.seq);
-    if write.as_read().get(&row_key)?.is_some() {
+    if write.get(&row_key)?.is_some() {
         return Err(StoreError::new(
             "a journal row at that turn and seq already exists",
         ));

@@ -40,6 +40,20 @@ use fork::{Fork, ForkError, HistoryEntry};
 use retention::{Deleted, Pruned, Retention};
 use turn_start::{Begun, NextTurn};
 
+/// The longest a session waits after failed turns, in seconds.
+pub(crate) const MAX_BACKOFF_SECONDS: f64 = 300.0;
+/// How long a claimed turn end is held before another claim may retry it.
+pub(crate) const TURN_END_LEASE_SECONDS: f64 = 30.0;
+/// The longest a turn end waits between retries, in seconds.
+pub(crate) const TURN_END_MAX_BACKOFF_SECONDS: f64 = 300.0;
+/// The longest a session waits after failed compactions: a day.
+pub(crate) const MAX_COMPACTION_BACKOFF_SECONDS: f64 = 86_400.0;
+
+/// newt's estimate of the tokens in a text: one per four bytes.
+pub(crate) const fn estimate_tokens(text: &str) -> usize {
+    text.len() / 4
+}
+
 /// A storage backend failed. What failed is in the message; callers log it
 /// and fail the request or retry the work.
 #[derive(Debug, thiserror::Error)]

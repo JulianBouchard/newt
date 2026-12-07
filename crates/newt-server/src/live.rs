@@ -294,7 +294,7 @@ pub async fn spawn_listener(store: Store) -> Result<(Topics, JoinHandle<()>), St
     let mut listener = store.listen().await?;
     let task = tokio::spawn(async move {
         loop {
-            if let Err(error) = forward(&mut listener, &publisher).await {
+            if let Err(error) = forward(&mut *listener, &publisher).await {
                 tracing::error!(%error, "live listener lost its connection, reconnecting");
                 tokio::time::sleep(RECONNECT_DELAY).await;
                 match store.listen().await {
@@ -310,10 +310,7 @@ pub async fn spawn_listener(store: Store) -> Result<(Topics, JoinHandle<()>), St
     Ok((topics, task))
 }
 
-async fn forward(
-    listener: &mut Box<dyn Notifications>,
-    publisher: &Topics,
-) -> Result<(), StoreError> {
+async fn forward(listener: &mut dyn Notifications, publisher: &Topics) -> Result<(), StoreError> {
     loop {
         let (channel, topic) = match listener.next().await? {
             Notified::Live(payload) => {

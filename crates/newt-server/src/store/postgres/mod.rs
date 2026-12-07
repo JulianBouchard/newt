@@ -86,10 +86,6 @@ impl PgStore {
         self.max_pending = PendingCaps::new(caps);
         self
     }
-
-    pub fn pool(&self) -> &PgPool {
-        &self.pool
-    }
 }
 
 impl Store {

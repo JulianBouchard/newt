@@ -5,8 +5,7 @@ use sqlx::types::Json;
 
 use crate::store::postgres::PgStore;
 
-pub(super) const TURN_END_MAX_BACKOFF_SECONDS: f64 = 300.0;
-pub(super) const TURN_END_LEASE_SECONDS: f64 = 30.0;
+use crate::store::{TURN_END_LEASE_SECONDS, TURN_END_MAX_BACKOFF_SECONDS};
 
 pub(super) const CLAIM_TURN_ENDS: &str = "with due as ( \
        select id from turn_ends where next_attempt_at <= now() \

@@ -11,8 +11,7 @@ use crate::store::StoreError;
 use crate::store::fork::{Fork, ForkError, HistoryEntry};
 use crate::store::retention::{Deleted, Pruned, Retention};
 
-const TURN_END_MAX_BACKOFF_SECONDS: f64 = 300.0;
-const TURN_END_LEASE_SECONDS: f64 = 30.0;
+use crate::store::{TURN_END_LEASE_SECONDS, TURN_END_MAX_BACKOFF_SECONDS};
 
 /// Every table keyed by session, which deleting a session clears.
 const SESSION_TABLES: [u8; 8] = [
@@ -27,19 +26,18 @@ const SESSION_TABLES: [u8; 8] = [
 ];
 
 fn age_cutoff(now: i64, age: std::time::Duration) -> i64 {
-    now.saturating_sub(i64::try_from(age.as_millis()).unwrap_or(i64::MAX))
+    now.saturating_sub(rows::millis(age))
 }
 
 impl KvStore {
     pub(super) fn claim_turn_ends(&self, limit: i64) -> Result<Vec<TurnEnd>, StoreError> {
         self.write(true, |write| {
             let now = now_ms();
-            let due: Vec<TurnEndRow> =
-                rows::scan::<TurnEndRow>(write.as_read(), &[keys::TURN_END])?
-                    .into_iter()
-                    .filter(|row| row.next_attempt_at <= now)
-                    .take(usize::try_from(limit).unwrap_or(0))
-                    .collect();
+            let due: Vec<TurnEndRow> = rows::scan::<TurnEndRow>(&*write, &[keys::TURN_END])?
+                .into_iter()
+                .filter(|row| row.next_attempt_at <= now)
+                .take(usize::try_from(limit).unwrap_or(0))
+                .collect();
             let mut claimed = Vec::with_capacity(due.len());
             for mut row in due {
                 let backoff = 2_f64
@@ -73,7 +71,7 @@ impl KvStore {
         self.write(true, |write| {
             let (agent, key) = (lease.agent.as_str(), lease.key.as_str());
             let now = now_ms();
-            let Some(mut session) = rows::session(write.as_read(), agent, key)? else {
+            let Some(mut session) = rows::session(&*write, agent, key)? else {
                 return Ok(false);
             };
             if !session.holds(lease) {
@@ -129,11 +127,11 @@ impl KvStore {
 
     pub(super) fn fork(&self, fork: Fork<'_>) -> Result<i64, ForkError> {
         self.write_with(true, |write| {
-            let Some(source) = rows::session(write.as_read(), fork.agent, fork.key)? else {
+            let Some(source) = rows::session(&*write, fork.agent, fork.key)? else {
                 return Err(ForkError::NoSession);
             };
             let history = rows::scan::<HistoryRow>(
-                write.as_read(),
+                &*write,
                 &keys::session(keys::HISTORY, fork.agent, fork.key),
             )?;
             let cut = match fork.through_turn {
@@ -145,7 +143,7 @@ impl KvStore {
                     .max()
                     .ok_or(ForkError::NoTurn)?,
             };
-            if rows::session(write.as_read(), fork.into_agent, fork.into_key)?.is_some() {
+            if rows::session(&*write, fork.into_agent, fork.into_key)?.is_some() {
                 return Err(ForkError::Exists);
             }
             rows::put_session(
@@ -168,7 +166,7 @@ impl KvStore {
                 copied += 1;
             }
             let checkpoints = rows::scan::<CheckpointRow>(
-                write.as_read(),
+                &*write,
                 &keys::session(keys::CHECKPOINT, fork.agent, fork.key),
             )?;
             for checkpoint in checkpoints.into_iter().filter(|checkpoint| {
@@ -196,8 +194,7 @@ impl KvStore {
             let mut pruned = Pruned::default();
             if let Some(age) = retention.inbox {
                 let cutoff = age_cutoff(now, age);
-                for (row_key, row) in rows::scan_keyed::<InboxRow>(write.as_read(), &[keys::INBOX])?
-                {
+                for (row_key, row) in rows::scan_keyed::<InboxRow>(&*write, &[keys::INBOX])? {
                     if row.consumed_at.is_some_and(|at| at < cutoff) {
                         let Some((agent, key)) = keys::session_of(&row_key) else {
                             continue;
@@ -210,7 +207,7 @@ impl KvStore {
             }
             if let Some(age) = retention.live {
                 let cutoff = age_cutoff(now, age);
-                for (row_key, row) in rows::scan_keyed::<LiveRow>(write.as_read(), &[keys::LIVE])? {
+                for (row_key, row) in rows::scan_keyed::<LiveRow>(&*write, &[keys::LIVE])? {
                     if row.created_at < cutoff {
                         write.delete(&row_key)?;
                         pruned.live += 1;
@@ -223,7 +220,7 @@ impl KvStore {
 
     pub(super) fn delete_session(&self, agent: &str, key: &str) -> Result<Deleted, StoreError> {
         self.write(true, |write| {
-            let Some(session) = rows::session(write.as_read(), agent, key)? else {
+            let Some(session) = rows::session(&*write, agent, key)? else {
                 return Ok(Deleted::NotFound);
             };
             if !session.lease_free(now_ms()) {
@@ -239,7 +236,7 @@ impl KvStore {
 }
 
 fn delete_turn_ends(write: &mut dyn Write, agent: &str, key: &str) -> Result<(), StoreError> {
-    for row in rows::scan::<TurnEndRow>(write.as_read(), &[keys::TURN_END])? {
+    for row in rows::scan::<TurnEndRow>(&*write, &[keys::TURN_END])? {
         if row.agent == agent && row.key == key {
             write.delete(&keys::turn_end(row.id))?;
         }

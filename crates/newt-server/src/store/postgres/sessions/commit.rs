@@ -45,7 +45,7 @@ pub(super) fn encode_messages(messages: &[Message]) -> Result<EncodedMessages, s
             serde_json::to_string(message).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
         encoded
             .tokens
-            .push(i32::try_from(entry.len() / 4).unwrap_or(i32::MAX));
+            .push(i32::try_from(crate::store::estimate_tokens(&entry)).unwrap_or(i32::MAX));
         encoded.entries.push(entry);
     }
     Ok(encoded)

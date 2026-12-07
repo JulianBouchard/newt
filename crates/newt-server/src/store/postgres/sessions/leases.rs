@@ -6,7 +6,7 @@ use newt_core::prompt::Lane;
 
 use crate::store::postgres::PgStore;
 
-pub(super) const MAX_BACKOFF_SECONDS: f64 = 300.0;
+use crate::store::MAX_BACKOFF_SECONDS;
 
 impl PgStore {
     /// The lane a woken session's turn will run in: interactive when any of

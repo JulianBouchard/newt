@@ -14,7 +14,7 @@ use crate::store::{
     live_payload, live_topic,
 };
 
-const MAX_BACKOFF_SECONDS: f64 = 300.0;
+use crate::store::MAX_BACKOFF_SECONDS;
 
 /// The `received` frame an accepted event adds to the live feed.
 fn received_frame(event: &InboundEvent, inbox_id: i64, detail: LiveDetail) -> Value {
@@ -50,8 +50,8 @@ fn add_event(
     max_pending: i64,
 ) -> Result<Outcome, StoreError> {
     let now = now_ms();
-    let existing = rows::get::<i64>(write.as_read(), &keys::event_id(agent, key, &event.id))?;
-    let session = rows::session(write.as_read(), agent, key)?;
+    let existing = rows::get::<i64>(&*write, &keys::event_id(agent, key, &event.id))?;
+    let session = rows::session(&*write, agent, key)?;
     let created = session.is_none();
     let mut row = session.unwrap_or_else(|| SessionRow {
         next_live_seq: 1,
@@ -62,7 +62,7 @@ fn add_event(
         if created {
             rows::put_session(write, agent, key, &row)?;
         }
-        let stored = rows::inbox_row(write.as_read(), agent, key, inbox_id)?;
+        let stored = rows::inbox_row(&*write, agent, key, inbox_id)?;
         return Ok(Outcome::Existing {
             inbox_id,
             hash: stored.and_then(|stored| stored.payload_hash),
@@ -181,13 +181,13 @@ impl KvStore {
     ) -> Result<CancelRequest, StoreError> {
         let request = self.write(true, |write| {
             let now = now_ms();
-            let Some(mut session) = rows::session(write.as_read(), agent, key)? else {
+            let Some(mut session) = rows::session(&*write, agent, key)? else {
                 return Ok(CancelRequest::SessionNotFound);
             };
             if !session.lease_live(now) {
                 return Ok(CancelRequest::NotRunning);
             }
-            let running = rows::journal(write.as_read(), agent, key)?
+            let running = rows::journal(&*write, agent, key)?
                 .into_iter()
                 .filter(|row| row.kind == "start")
                 .max_by_key(|row| row.created_at)
@@ -231,7 +231,7 @@ impl KvStore {
     ) -> Result<Option<Lease>, StoreError> {
         self.write(true, |write| {
             let now = now_ms();
-            let Some(mut session) = rows::session(write.as_read(), agent, key)? else {
+            let Some(mut session) = rows::session(&*write, agent, key)? else {
                 return Ok(None);
             };
             if !session.lease_free(now) || session.backing_off(now) {
@@ -275,8 +275,7 @@ impl KvStore {
         change: impl FnOnce(&mut SessionRow, i64) -> T,
     ) -> Result<Option<T>, StoreError> {
         self.write(true, |write| {
-            let Some(mut session) = rows::session(write.as_read(), &lease.agent, &lease.key)?
-            else {
+            let Some(mut session) = rows::session(&*write, &lease.agent, &lease.key)? else {
                 return Ok(None);
             };
             if !session.holds(lease) {
@@ -327,7 +326,7 @@ impl KvStore {
             let expires = after_seconds(now_ms(), ttl.as_secs_f64());
             let mut cancelled = Vec::new();
             for (agent, key) in running {
-                let Some(mut session) = rows::session(write.as_read(), agent, key)? else {
+                let Some(mut session) = rows::session(&*write, agent, key)? else {
                     continue;
                 };
                 if session.lease_owner.as_deref() != Some(owner) {

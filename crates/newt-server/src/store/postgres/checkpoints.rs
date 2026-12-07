@@ -57,7 +57,7 @@ impl PgStore {
                     })
                     .collect(),
                 checkpoint_tokens: summary.as_ref().map_or(0, |summary| {
-                    i64::try_from(summary.len() / 4).unwrap_or(i64::MAX)
+                    i64::try_from(crate::store::estimate_tokens(summary)).unwrap_or(i64::MAX)
                 }),
                 open_commitments: snapshot
                     .map(|Json(checkpoint)| checkpoint.commitments)
@@ -115,12 +115,13 @@ impl PgStore {
             sqlx::query_scalar(
                 "update sessions set compaction_failures = compaction_failures + 1, \
                    compaction_retry_after = now() + make_interval(secs => \
-                     least($3 * power(2, compaction_failures), 86400)) \
+                     least($3 * power(2, compaction_failures), $4)) \
                  where agent = $1 and key = $2 returning compaction_failures",
             )
             .bind(&lease.agent)
             .bind(&lease.key)
             .bind(base_seconds)
+            .bind(crate::store::MAX_COMPACTION_BACKOFF_SECONDS)
             .fetch_one(&pool)
             .await
             .map_err(Into::into)
