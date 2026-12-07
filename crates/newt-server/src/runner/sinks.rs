@@ -1,13 +1,14 @@
 use newt_core::event::{Event, EventKind};
 use newt_core::sink::EventSink;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::live::Topics;
+use crate::live::{Frame, Topics};
 use crate::observe::events::Observers;
-use crate::store::{LiveEvent, Store, live_topic};
+use crate::store::{Store, live_topic};
 
 const LIVE_BUFFER: usize = 256;
 const LIVE_BATCH: usize = 256;
@@ -95,14 +96,17 @@ async fn write_live(
             Some(_) => {
                 let remote = last_remote.is_none_or(|at| at.elapsed() >= REMOTE_NOTIFY_EVERY);
                 let encoded = encode(&mut batch);
-                match store
-                    .append_live_batch(&agent, &key, encoded.clone(), remote)
-                    .await
-                {
+                let texts = local.watches_live(&topic).then(|| {
+                    encoded
+                        .iter()
+                        .map(|frame| Arc::from(frame.to_string()))
+                        .collect::<Vec<_>>()
+                });
+                match store.append_live_batch(&agent, &key, encoded, remote).await {
                     Ok(last) => {
                         if let Some(last) = last {
                             newest = last;
-                            local.append_live(&topic, numbered(encoded, last));
+                            local.append_live(&topic, texts.map(|texts| numbered(texts, last)));
                         }
                         if remote {
                             last_remote = Some(Instant::now());
@@ -122,12 +126,12 @@ async fn write_live(
 }
 
 /// Frames with the sequence numbers the append gave them, the last one `last`.
-fn numbered(frames: Vec<serde_json::Value>, last: i64) -> Vec<LiveEvent> {
-    let first = last + 1 - i64::try_from(frames.len()).unwrap_or(i64::MAX);
-    frames
+fn numbered(texts: Vec<Arc<str>>, last: i64) -> Vec<Frame> {
+    let first = last + 1 - i64::try_from(texts.len()).unwrap_or(i64::MAX);
+    texts
         .into_iter()
         .zip(first..)
-        .map(|(event, seq)| LiveEvent { seq, event })
+        .map(|(text, seq)| Frame { seq, text })
         .collect()
 }
 

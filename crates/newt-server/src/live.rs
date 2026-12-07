@@ -19,8 +19,6 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use serde_json::Value;
-
 use crate::store::{Notifications, Notified, Store, StoreError};
 use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
@@ -48,10 +46,26 @@ pub struct Notification {
 
 type Key = (Channel, String);
 
+/// A live frame as its JSON text, which a feed sends as it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Frame {
+    pub seq: i64,
+    pub text: Arc<str>,
+}
+
+impl From<LiveEvent> for Frame {
+    fn from(event: LiveEvent) -> Self {
+        Self {
+            seq: event.seq,
+            text: event.event.to_string().into(),
+        }
+    }
+}
+
 /// A watched session's newest live frames.
 #[derive(Debug, Default)]
 struct Tail {
-    frames: BTreeMap<i64, Value>,
+    frames: BTreeMap<i64, Arc<str>>,
     /// The newest sequence number this instance wrote or holds.
     newest: i64,
     /// Counts notifications of frames this instance does not hold.
@@ -138,16 +152,28 @@ impl Topics {
         }
     }
 
+    /// Whether a live feed watches `topic`, so its frames are worth keeping.
+    pub fn watches_live(&self, topic: &str) -> bool {
+        self.hub.tails().contains_key(topic)
+    }
+
     /// Frames this instance just wrote to a session's live feed. A watched
-    /// session keeps them for its feeds, which are then woken.
-    pub fn append_live(&self, topic: &str, frames: Vec<LiveEvent>) {
+    /// session keeps them for its feeds, which are then woken. `None` means
+    /// the writer kept no frames, as nobody watched when it wrote; a feed
+    /// that started since then reads them from the database.
+    pub fn append_live(&self, topic: &str, frames: Option<Vec<Frame>>) {
         if let Some(tail) = self.hub.tails().get_mut(topic) {
-            for frame in frames {
-                tail.newest = tail.newest.max(frame.seq);
-                tail.frames.insert(frame.seq, frame.event);
-            }
-            while tail.frames.len() > LIVE_TAIL {
-                tail.frames.pop_first();
+            match frames {
+                Some(frames) => {
+                    for frame in frames {
+                        tail.newest = tail.newest.max(frame.seq);
+                        tail.frames.insert(frame.seq, frame.text);
+                    }
+                    while tail.frames.len() > LIVE_TAIL {
+                        tail.frames.pop_first();
+                    }
+                }
+                None => tail.remote += 1,
             }
         }
         self.publish(Notification {
@@ -244,7 +270,7 @@ impl Watch {
     /// The live frames held in memory that follow `cursor` without a hole,
     /// and whether the feed must read the database: frames past a hole, or
     /// frames another instance wrote since `seen_remote`.
-    pub fn live_after(&self, cursor: i64, seen_remote: &mut u64) -> (Vec<LiveEvent>, bool) {
+    pub fn live_after(&self, cursor: i64, seen_remote: &mut u64) -> (Vec<Frame>, bool) {
         let tails = self.hub.tails();
         let Some(tail) = tails.get(&self.key.1) else {
             return (Vec::new(), true);
@@ -255,13 +281,13 @@ impl Watch {
             return (Vec::new(), remote);
         };
         let mut frames = Vec::new();
-        for (&seq, event) in tail.frames.range(next..) {
+        for (&seq, text) in tail.frames.range(next..) {
             if seq != next {
                 break;
             }
-            frames.push(LiveEvent {
+            frames.push(Frame {
                 seq,
-                event: event.clone(),
+                text: Arc::clone(text),
             });
             match next.checked_add(1) {
                 Some(following) => next = following,
@@ -328,19 +354,18 @@ async fn forward(listener: &mut dyn Notifications, publisher: &Topics) -> Result
 mod tests {
     use serde_json::json;
 
-    use super::{Channel, Notification, Topics, live_payload};
-    use crate::store::LiveEvent;
+    use super::{Channel, Frame, Notification, Topics, live_payload};
 
-    fn frames(seqs: &[i64]) -> Vec<LiveEvent> {
+    fn frames(seqs: &[i64]) -> Vec<Frame> {
         seqs.iter()
-            .map(|&seq| LiveEvent {
+            .map(|&seq| Frame {
                 seq,
-                event: json!({ "seq": seq }),
+                text: json!({ "seq": seq }).to_string().into(),
             })
             .collect()
     }
 
-    fn seqs(frames: &[LiveEvent]) -> Vec<i64> {
+    fn seqs(frames: &[Frame]) -> Vec<i64> {
         frames.iter().map(|frame| frame.seq).collect()
     }
 
@@ -418,7 +443,7 @@ mod tests {
         let topics = Topics::default();
         let ana = topics.watch(Channel::Live, "a/ana".into());
         let mut seen = 0;
-        topics.append_live("a/ana", frames(&[1, 2, 3, 5]));
+        topics.append_live("a/ana", Some(frames(&[1, 2, 3, 5])));
         let (held, must_read) = ana.live_after(0, &mut seen);
         assert_eq!(seqs(&held), [1, 2, 3]);
         assert!(must_read, "frame 4 is not in memory");
@@ -435,7 +460,7 @@ mod tests {
         let topics = Topics::default();
         let ana = topics.watch(Channel::Live, "a/ana".into());
         let mut seen = 0;
-        topics.append_live("a/ana", frames(&[1, i64::MAX]));
+        topics.append_live("a/ana", Some(frames(&[1, i64::MAX])));
         let (held, must_read) = ana.live_after(i64::MAX, &mut seen);
         assert_eq!(seqs(&held), [0_i64; 0]);
         assert!(!must_read);
@@ -448,7 +473,7 @@ mod tests {
         let topics = Topics::default();
         let mut ana = topics.watch(Channel::Live, "a/ana".into());
         let mut seen = 0;
-        topics.append_live("a/ana", frames(&[1, 2]));
+        topics.append_live("a/ana", Some(frames(&[1, 2])));
         assert!(ana.take_change());
         topics.remote_live("a/ana/2");
         assert!(!ana.take_change(), "frames up to 2 are already held");
@@ -467,12 +492,27 @@ mod tests {
     #[tokio::test]
     async fn a_session_without_a_live_watch_keeps_no_frames() {
         let topics = Topics::default();
-        topics.append_live("a/ana", frames(&[1]));
+        topics.append_live("a/ana", Some(frames(&[1])));
         assert!(topics.hub.tails().is_empty());
         let ana = topics.watch(Channel::Live, "a/ana".into());
-        topics.append_live("a/ana", frames(&[2]));
+        topics.append_live("a/ana", Some(frames(&[2])));
         drop(ana);
         assert!(topics.hub.tails().is_empty());
+    }
+
+    #[tokio::test]
+    async fn frames_written_before_a_feed_watched_send_it_to_the_database() {
+        let topics = Topics::default();
+        let mut ana = topics.watch(Channel::Live, "a/ana".into());
+        let mut seen = 0;
+        topics.append_live("a/ana", None);
+        assert!(ana.take_change());
+        let (held, must_read) = ana.live_after(0, &mut seen);
+        assert_eq!(seqs(&held), [0_i64; 0]);
+        assert!(
+            must_read,
+            "the writer kept no frames, so the feed reads them"
+        );
     }
 
     #[tokio::test]

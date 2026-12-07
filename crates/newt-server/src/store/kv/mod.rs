@@ -112,10 +112,18 @@ pub struct KvStore {
     durability: Durability,
     /// A commit since the last durable one was not flushed.
     unflushed: Arc<AtomicBool>,
+    /// Store calls running on blocking threads at once.
+    calls: Arc<tokio::sync::Semaphore>,
 }
 
 /// How often a store with unflushed commits puts them on disk.
 const FLUSH_EVERY: Duration = Duration::from_millis(500);
+
+/// The most store calls on blocking threads at once. Writes run one at a
+/// time anyway and a waiting write holds its thread, so more calls only add
+/// threads: 1,000 busy sessions held over 1,000, each with its stack. A group
+/// commit still takes up to this many writes.
+const MAX_CALLS: usize = 128;
 
 impl KvStore {
     /// A store on `engine` with `relaxed` durability. Commits that did not
@@ -129,6 +137,7 @@ impl KvStore {
             max_pending: PendingCaps::default(),
             durability: Durability::Relaxed,
             unflushed: Arc::default(),
+            calls: Arc::new(tokio::sync::Semaphore::new(MAX_CALLS)),
         };
         spawn_flusher(Arc::downgrade(&store.engine), Arc::clone(&store.unflushed));
         store
@@ -202,7 +211,12 @@ impl KvStore {
         let store = self.clone();
         let queued = std::time::Instant::now();
         Box::pin(async move {
+            let permit = Arc::clone(&store.calls)
+                .acquire_owned()
+                .await
+                .map_err(|error| E::from(StoreError::new(error)))?;
             tokio::task::spawn_blocking(move || {
+                let _permit = permit;
                 profile::record("queue to blocking thread", queued);
                 operation(&store)
             })

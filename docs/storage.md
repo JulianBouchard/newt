@@ -80,6 +80,8 @@ Without group commit, redb spent 13.3 of its 13.7 s in 3.7 ms flushes and 0.2 s 
 
 Turn p99 at 200 sessions: `embedded` about 100 ms, redb `relaxed` 209 ms, redb `full` 264 ms.
 
+The table predates the cap on store calls (below, At 1,000 sessions): with at most 128 calls at once, a group commit takes at most 128 writes, and redb `full` at 1,000 sessions did 642 turns a second instead of 1,197; `relaxed` did 2,220.
+
 - Every store tops out near 2,500 to 2,800 turns a second, about 38,000 store calls. Stores as different as these meeting at one ceiling points at something they share, most likely the laptop's CPU, which the harness and other work were using too; a quiet machine is needed to find each store's own limit.
 - `embedded` reaches it with 10 sessions, `full` or `relaxed`: Postgres group-commits its WAL, and on macOS its default flush does not wait for the drive. redb `relaxed` is the fastest for one session (0.4 ms a turn) since it has no round trip to another process.
 - redb `full` pays `F_FULLFSYNC` on every group commit and climbs only as batches grow.
@@ -117,9 +119,9 @@ The background flush runs beside writes: sled's `flush()` can take seconds now a
 
 ## At 1,000 sessions
 
-The same workload in a Linux container with 2 CPUs and 2 GB on the same Mac (OrbStack), store files inside the container, `[runner] max_sessions = 1000`, one run per cell, on 2026-12-06.
+The same workload in a Linux container on the same Mac (OrbStack), 2 GB, store files inside the container, `[runner] max_sessions = 1000`, one run per cell, on 2026-12-06 and 12-07. The 12-06 runs were labelled 2 CPUs, but their CPU set gave the container 1 CPU; 12-07 repeated the saturation set on 2 real CPUs. "Peak memory" is the container's: newt, the page cache of its files, and for `embedded` Postgres too.
 
-**Real speed** (1,000 sessions, three turns each, starts over 60 s, 20 to 90 s between turns; about 7.6 turns a second). Every cell completed 3,000 of 3,000 turns:
+**Real speed** (1,000 sessions, three turns each, starts over 60 s, 20 to 90 s between turns; about 7.6 turns a second; 1 CPU). Every cell completed 3,000 of 3,000 turns:
 
 | | `embedded`, `relaxed` | redb, `relaxed` | redb, `full` |
 |---|---|---|---|
@@ -127,18 +129,24 @@ The same workload in a Linux container with 2 CPUs and 2 GB on the same Mac (Orb
 | Turn start p99 | 21 ms | 67 ms | 129 ms |
 | CPU per turn | 32 ms | 29 ms | 28 ms |
 | Peak memory | 546 MiB | 499 MiB | 505 MiB |
+| Peak memory, after the memory fixes below | 483 MiB | 436 MiB | 429 MiB |
 
 **Saturation** (model and tools 1,000 times faster than real, no waits, ten turns per session; not real speed). Turns a second:
 
-| Sessions | 10 | 100 | 1,000 |
-|---|---|---|---|
-| `embedded`, `relaxed` | 26.5 | 77.7 | 64.7 |
-| redb, `relaxed` | 25.0 | 73.1 | 61.3 |
-| redb, `full` | 24.4 | 77.8 | 31.2 |
+| | 10 sessions, 1 CPU | 100, 1 CPU | 1,000, 1 CPU | 1,000, 1 CPU, after the fixes | 1,000, 2 CPUs, after the fixes |
+|---|---|---|---|---|---|
+| `embedded`, `relaxed` | 26.5 | 77.7 | 64.7 | 48.3 | 113.3 |
+| redb, `relaxed` | 25.0 | 73.1 | 61.3 | 59.9 | 117.5 |
+| redb, `full` | 24.4 | 77.8 | 31.2 | 48.9 | 98.9 |
 
 - At real speed the three are level on time per turn; `embedded` starts turns fastest at p99.
-- At 100 sessions all three reach the same rate while using 0.7 to 0.9 of the 2 CPUs, so the limit there is outside the store, likely the fake model, mock app and driver sharing the machine.
-- At 1,000 sessions every cell used about 1.0 CPU of 2 and the rate fell; redb `full` halved, with CPU per turn doubling (32 ms against 16). Peak memory reached 1.4 to 1.6 GiB of the 2 GiB limit, against about 0.3 GiB at 100 sessions. Both are open: something in newt may run on one thread at that load, and memory grows with busy sessions.
+- At 1,000 sessions on 1 CPU the container peaked at 1.4 to 1.6 GiB of its 2 GiB. On the Mac without a container, newt's own peak was 1,544 MiB on redb and 952 MiB on `embedded`, and three things held it, found with macOS's allocation stacks:
+  - Each watched session kept its newest 256 live frames as parsed JSON, about 230 MiB for 1,000 watched sessions in 2.5 million allocations. Frames are now kept as the JSON text a feed sends.
+  - Every redb and sled call ran on its own blocking thread, and a write waiting for its group held its thread: 1,056 threads, each with its stack. At most 128 store calls now run at once.
+  - redb's page cache defaults to 1 GiB, so memory grew with the file. It is now 64 MiB, which cost no throughput.
+- After the fixes, newt's own peak on the Mac was 660 MiB on `embedded` and 836 MiB on redb, with 151 threads instead of over 1,000; the container on 1 CPU peaked 300 to 460 MiB lower, and redb `full` went from 31 to 49 turns a second.
+- On 2 CPUs newt used 1.5 to 1.7 of them and the rate doubled; the container still peaked at 1.2 to 1.4 GiB, as more turns are in flight at once.
+- On 2 CPUs `embedded` started turns at p50 2.5 s and p99 4.2 s, against 27 ms at p50 for redb `relaxed`: Postgres shares the container's 2 CPUs, and its pool is 10 connections.
 - `kill -9` was not measured in these runs; the counts under Durability stand.
 
 ## Choosing one
@@ -155,7 +163,7 @@ The same workload in a Linux container with 2 CPUs and 2 GB on the same Mac (Orb
 
 **redb**
 - One file inside newt's process: the fastest in steady use and as fast as `embedded` under a burst.
-- With `relaxed`, any crash of newt loses the last half second of commits, accepted events included; with `full` nothing, at about 4 ms per write on a Mac, and at 1,000 busy sessions half the turns a second of `relaxed`.
+- With `relaxed`, any crash of newt loses the last half second of commits, accepted events included; with `full` nothing, at about 4 ms per write on a Mac, and at 1,000 busy sessions about 85% of the turns a second of `relaxed`.
 - Maintained, pure Rust, real write transactions, reads that never wait for a writer.
 - One process only.
 

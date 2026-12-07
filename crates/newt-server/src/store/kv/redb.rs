@@ -11,13 +11,20 @@ use crate::store::StoreError;
 
 const TABLE: TableDefinition<&[u8], &[u8]> = TableDefinition::new("newt");
 
+/// redb's page cache. Its default, 1 GiB, lets newt's memory grow with the
+/// file; the rows a turn reads are recent and few.
+const CACHE_BYTES: usize = 64 * 1024 * 1024;
+
 #[derive(Debug)]
 pub struct Redb(Database);
 
 impl Redb {
     /// Opens the database file at `path`, creating it when missing.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
-        let database = Database::create(path).map_err(StoreError::new)?;
+        let database = ::redb::Builder::new()
+            .set_cache_size(CACHE_BYTES)
+            .create(path)
+            .map_err(StoreError::new)?;
         let write = database.begin_write().map_err(StoreError::new)?;
         write.open_table(TABLE).map_err(StoreError::new)?;
         write.commit().map_err(StoreError::new)?;

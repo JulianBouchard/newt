@@ -27,7 +27,7 @@ use crate::observe::events::{Observers, ServerEventKind};
 use crate::observe::metrics::Metrics;
 use crate::store::cancel::CancelRequest;
 use crate::store::retention::Deleted;
-use crate::store::{AcceptError, Accepted, InboundEvent, LiveEvent, Store, live_topic};
+use crate::store::{AcceptError, Accepted, InboundEvent, Store, live_topic};
 
 mod chat;
 mod error;
@@ -330,7 +330,7 @@ struct LiveFeed {
     key: String,
     cursor: i64,
     receiver: Watch,
-    buffer: VecDeque<LiveEvent>,
+    buffer: VecDeque<crate::live::Frame>,
     /// Whether the database may hold frames the feed has not served: at the
     /// start, after a full page, after a wait ran out, or when memory does not
     /// hold them (see [`Watch::live_after`]). A short page has caught up.
@@ -351,11 +351,11 @@ impl LiveFeed {
         let event = self.next_event().await?;
         let sse = SseEvent::default()
             .id(event.seq.to_string())
-            .data(event.event.to_string());
+            .data(&*event.text);
         Some((Ok(sse), self))
     }
 
-    async fn next_event(&mut self) -> Option<LiveEvent> {
+    async fn next_event(&mut self) -> Option<crate::live::Frame> {
         loop {
             if self.shutdown.is_cancelled() {
                 return None;
@@ -379,7 +379,7 @@ impl LiveFeed {
                     Ok(events) if !events.is_empty() => {
                         self.must_read =
                             i64::try_from(events.len()).unwrap_or(i64::MAX) >= LIVE_PAGE;
-                        self.buffer.extend(events);
+                        self.buffer.extend(events.into_iter().map(Into::into));
                         continue;
                     }
                     Ok(_) => self.must_read = false,

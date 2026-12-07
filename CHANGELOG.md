@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Fixed
+
+- **Less memory with many sessions running.** 1,000 sessions with turns back to back peaked at 952 MiB on `embedded` and 1,544 MiB on redb; now 660 MiB and 836 MiB. A watched session's newest live frames are kept as the JSON text its feeds send, not as parsed JSON (about 230 MiB at 1,000 watched sessions). redb and sled run at most 128 store calls at once instead of one blocking thread per call (over 1,000 threads), and redb's page cache is 64 MiB instead of its default 1 GiB, which grew with the file. The cap means a group commit takes at most 128 writes: redb `full` alone at 1,000 sessions does 642 turns a second instead of 1,197.
+
 ## [2.7.0] - 2026-12-06
 
 Storage is pluggable: newt can keep its sessions in an embedded redb or sled file instead of Postgres, and every store takes a `durability` setting. `embedded` Postgres with `relaxed`, the new default for it, is the recommended store for one machine. Configs, the event API and the database are unchanged; library users move to the `Storage` trait as listed below.

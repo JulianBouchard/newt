@@ -139,7 +139,14 @@ impl ChatFeed {
                 self.done_sent = true;
                 return Some((Ok(SseEvent::default().data(DONE)), self));
             }
-            let frame: Value = self.feed.next_event().await?.event;
+            let text = self.feed.next_event().await?.text;
+            let frame: Value = match serde_json::from_str(&text) {
+                Ok(frame) => frame,
+                Err(error) => {
+                    tracing::error!(%error, "live frame is not JSON, skipping it");
+                    continue;
+                }
+            };
             self.queue.extend(
                 self.ui
                     .push(&frame)
