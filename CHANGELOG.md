@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [2.7.1] - 2026-12-10
+
+newt with many sessions running at once: less memory on every store, and redb and sled no longer hold a thread per waiting write. At 1,000 sessions at real speed, newt's container peaked at 353 to 484 MiB. Configs, the event API and the database, redb and sled files included, are unchanged.
+
 ### Fixed
 
 - **Less memory with many sessions running.** 1,000 sessions with turns back to back peaked at 952 MiB on `embedded` and 1,544 MiB on redb; now 660 MiB and 836 MiB. A watched session's newest live frames are kept as the JSON text its feeds send, not as parsed JSON (about 230 MiB at 1,000 watched sessions). redb's page cache is 64 MiB instead of its default 1 GiB, which grew with the file.
