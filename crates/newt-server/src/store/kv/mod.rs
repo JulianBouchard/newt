@@ -6,9 +6,11 @@
 //! still fence a crashed turn's writes, but nothing is shared between
 //! processes: notifications stay in this process.
 //!
-//! Writes commit in groups (see `group`): the writes that arrive while one
-//! commit is flushing share the next transaction and its one flush, which is
-//! what keeps a burst of sessions from queueing behind one flush each.
+//! Writes commit in groups on one writer thread (see `group`): the writes
+//! that arrive while one commit is flushing share the next transaction and
+//! its one flush, which is what keeps a burst of sessions from queueing
+//! behind one flush each. A write waiting for its group holds no thread;
+//! reads run on tokio's blocking threads.
 //!
 //! Writes the Postgres store makes with `synchronous_commit` off (journal
 //! batches that are not `durable`, live feed frames) are not forced to disk
@@ -52,8 +54,11 @@ use super::{
 };
 use crate::sessions::{CommitError, Lease, Owned, PendingEvent, TurnCommit, TurnEnd};
 
+/// A key and its value.
+pub type Entry = (Vec<u8>, Vec<u8>);
+
 /// Keys and their values, in key order.
-pub type Entries = Vec<(Vec<u8>, Vec<u8>)>;
+pub type Entries = Vec<Entry>;
 
 /// Reads inside a transaction.
 pub trait Read {
@@ -62,6 +67,18 @@ pub trait Read {
     /// Up to `limit` keys that start with `prefix` and are not before
     /// `start`, with their values, in key order.
     fn range(&self, prefix: &[u8], start: &[u8], limit: usize) -> Result<Entries, StoreError>;
+
+    /// The last key starting with `prefix` and its value. Engines that can
+    /// read backwards override it.
+    fn last(&self, prefix: &[u8]) -> Result<Option<Entry>, StoreError> {
+        Ok(self.scan(prefix)?.pop())
+    }
+
+    /// How many keys start with `prefix`. Engines that can count without
+    /// copying values override it.
+    fn count(&self, prefix: &[u8]) -> Result<usize, StoreError> {
+        Ok(self.scan(prefix)?.len())
+    }
 
     /// Every key starting with `prefix` and its value, in key order.
     fn scan(&self, prefix: &[u8]) -> Result<Entries, StoreError> {
@@ -112,17 +129,16 @@ pub struct KvStore {
     durability: Durability,
     /// A commit since the last durable one was not flushed.
     unflushed: Arc<AtomicBool>,
-    /// Store calls running on blocking threads at once.
+    /// Reads running on blocking threads at once.
     calls: Arc<tokio::sync::Semaphore>,
 }
 
 /// How often a store with unflushed commits puts them on disk.
 const FLUSH_EVERY: Duration = Duration::from_millis(500);
 
-/// The most store calls on blocking threads at once. Writes run one at a
-/// time anyway and a waiting write holds its thread, so more calls only add
-/// threads: 1,000 busy sessions held over 1,000, each with its stack. A group
-/// commit still takes up to this many writes.
+/// The most reads on blocking threads at once. Writes go to the writer
+/// thread and hold none; without a cap 1,000 busy sessions held over 1,000
+/// threads, each with its stack.
 const MAX_CALLS: usize = 128;
 
 impl KvStore {
@@ -130,9 +146,10 @@ impl KvStore {
     /// wait for the disk are flushed every half second, for as long as any
     /// clone of the store is alive.
     pub fn new(engine: impl Engine) -> Self {
+        let engine: Arc<dyn Engine> = Arc::new(engine);
         let store = Self {
-            engine: Arc::new(engine),
-            group: Arc::default(),
+            group: Arc::new(group::Group::start(Arc::clone(&engine))),
+            engine,
             notify: broadcast::channel(NOTIFICATION_BUFFER).0,
             max_pending: PendingCaps::default(),
             durability: Durability::Relaxed,
@@ -171,24 +188,28 @@ impl KvStore {
         out.ok_or_else(|| StoreError::new("the engine never ran the read"))
     }
 
-    /// Runs `body` in a write transaction. An `Err` from `body` discards
-    /// everything it wrote.
-    fn write<T>(
+    /// Runs `body` in a write transaction on the writer thread. An `Err` from
+    /// `body` discards everything it wrote.
+    async fn write<T: Send + 'static>(
         &self,
         durable: bool,
-        body: impl FnOnce(&mut dyn Write) -> Result<T, StoreError>,
+        body: impl FnOnce(&mut dyn Write) -> Result<T, StoreError> + Send + 'static,
     ) -> Result<T, StoreError> {
-        self.write_with(durable, body)
+        self.write_with(durable, body).await
     }
 
     /// [`Self::write`] for a body with its own error type.
-    fn write_with<T, E: From<StoreError>>(
+    async fn write_with<T, E>(
         &self,
         durable: bool,
-        body: impl FnOnce(&mut dyn Write) -> Result<T, E>,
-    ) -> Result<T, E> {
+        body: impl FnOnce(&mut dyn Write) -> Result<T, E> + Send + 'static,
+    ) -> Result<T, E>
+    where
+        T: Send + 'static,
+        E: From<StoreError> + Send + 'static,
+    {
         let durable = durable && self.durability == Durability::Full;
-        let out = self.group.write(&*self.engine, durable, body)?;
+        let out = self.group.write(durable, body).await?;
         if !durable {
             self.unflushed.store(true, Ordering::Release);
         }
@@ -199,7 +220,7 @@ impl KvStore {
         let _receivers = self.notify.send(notified);
     }
 
-    /// Runs `operation` on a blocking thread, since engines block on disk.
+    /// Runs a read on a blocking thread, since engines block on disk.
     fn blocking<T, E>(
         &self,
         operation: impl FnOnce(&KvStore) -> Result<T, E> + Send + 'static,
@@ -295,15 +316,15 @@ impl Storage for KvStore {
         event: &InboundEvent,
         detail: LiveDetail,
     ) -> Owned<Accepted, AcceptError> {
-        let (agent, key) = strings([agent, key]);
+        let (store, (agent, key)) = (self.clone(), strings([agent, key]));
         let event = event.clone();
-        self.blocking(move |store| store.accept(&agent, &key, &event, detail))
+        Box::pin(async move { store.accept(agent, key, event, detail).await })
     }
 
     fn request_cancel(&self, agent: &str, key: &str, turn: Option<&str>) -> Owned<CancelRequest> {
-        let (agent, key) = strings([agent, key]);
+        let (store, (agent, key)) = (self.clone(), strings([agent, key]));
         let turn = turn.map(str::to_owned);
-        self.blocking(move |store| store.request_cancel(&agent, &key, turn.as_deref()))
+        Box::pin(async move { store.request_cancel(agent, key, turn).await })
     }
 
     fn requested_cancel(&self, owner: &str, agent: &str, key: &str) -> Owned<Option<String>> {
@@ -319,14 +340,14 @@ impl Storage for KvStore {
         owner: &str,
         ttl: Duration,
     ) -> Owned<(Option<Lease>, u64)> {
-        let (agent, key) = strings([agent, key]);
+        let (store, (agent, key)) = (self.clone(), strings([agent, key]));
         let owner = owner.to_owned();
-        self.blocking(move |store| Ok((store.claim(&agent, &key, &owner, ttl)?, 0)))
+        Box::pin(async move { Ok((store.claim(agent, key, owner, ttl).await?, 0)) })
     }
 
     fn next_turn_or_release(&self, lease: &Lease) -> Owned<NextTurn> {
-        let lease = lease.clone();
-        self.blocking(move |store| store.next_turn_or_release(&lease))
+        let (store, lease) = (self.clone(), lease.clone());
+        Box::pin(async move { store.next_turn_or_release(lease).await })
     }
 
     fn begin_turn(
@@ -336,10 +357,10 @@ impl Storage for KvStore {
         inbox_ids: &[i64],
         fresh: bool,
     ) -> Owned<Option<Begun>> {
-        let lease = lease.clone();
+        let (store, lease) = (self.clone(), lease.clone());
         let turn_id = turn_id.to_owned();
         let inbox_ids = inbox_ids.to_vec();
-        self.blocking(move |store| store.begin_turn(&lease, &turn_id, &inbox_ids, fresh))
+        Box::pin(async move { store.begin_turn(lease, turn_id, inbox_ids, fresh).await })
     }
 
     fn append_journal_batch(
@@ -350,10 +371,12 @@ impl Storage for KvStore {
         entries: Vec<JournalEntry>,
         durable: bool,
     ) -> Owned<bool> {
-        let lease = lease.clone();
+        let (store, lease) = (self.clone(), lease.clone());
         let turn_id = turn_id.to_owned();
-        self.blocking(move |store| {
-            store.append_journal(&lease, &turn_id, first_seq, &entries, durable)
+        Box::pin(async move {
+            store
+                .append_journal(lease, turn_id, first_seq, entries, durable)
+                .await
         })
     }
 
@@ -368,8 +391,8 @@ impl Storage for KvStore {
         turn: TurnCommit,
         ttl: Duration,
     ) -> Owned<(), CommitError> {
-        let lease = lease.clone();
-        self.blocking(move |store| store.commit_turn(&lease, &turn, ttl))
+        let (store, lease) = (self.clone(), lease.clone());
+        Box::pin(async move { store.commit_turn(lease, turn, ttl).await })
     }
 
     fn history(&self, lease: &Lease) -> Owned<Vec<Message>> {
@@ -392,15 +415,17 @@ impl Storage for KvStore {
         through_seq: i64,
         checkpoint: Checkpoint,
     ) -> Owned<(), CommitError> {
-        let lease = lease.clone();
-        self.blocking(move |store| {
-            store.commit_compaction(&lease, &turn_id, &flushed, through_seq, &checkpoint)
+        let (store, lease) = (self.clone(), lease.clone());
+        Box::pin(async move {
+            store
+                .commit_compaction(lease, turn_id, flushed, through_seq, checkpoint)
+                .await
         })
     }
 
     fn record_compaction_failure(&self, lease: &Lease, base_seconds: f64) -> Owned<i32> {
-        let lease = lease.clone();
-        self.blocking(move |store| store.record_compaction_failure(&lease, base_seconds))
+        let (store, lease) = (self.clone(), lease.clone());
+        Box::pin(async move { store.record_compaction_failure(lease, base_seconds).await })
     }
 
     fn pending_lane(&self, agent: &str, key: &str) -> Owned<Lane> {
@@ -409,8 +434,8 @@ impl Storage for KvStore {
     }
 
     fn release(&self, lease: &Lease) -> Owned<()> {
-        let lease = lease.clone();
-        self.blocking(move |store| store.release(&lease))
+        let (store, lease) = (self.clone(), lease.clone());
+        Box::pin(async move { store.release(lease).await })
     }
 
     fn failed_attempts(&self, lease: &Lease) -> Owned<i32> {
@@ -419,8 +444,8 @@ impl Storage for KvStore {
     }
 
     fn release_with_backoff(&self, lease: &Lease, base_seconds: f64) -> Owned<i32> {
-        let lease = lease.clone();
-        self.blocking(move |store| store.release_with_backoff(&lease, base_seconds))
+        let (store, lease) = (self.clone(), lease.clone());
+        Box::pin(async move { store.release_with_backoff(lease, base_seconds).await })
     }
 
     fn heartbeat(
@@ -429,8 +454,8 @@ impl Storage for KvStore {
         ttl: Duration,
         running: Vec<(String, String)>,
     ) -> Owned<Vec<(String, String, String)>> {
-        let owner = owner.to_owned();
-        self.blocking(move |store| store.heartbeat(&owner, ttl, &running))
+        let (store, owner) = (self.clone(), owner.to_owned());
+        Box::pin(async move { store.heartbeat(owner, ttl, running).await })
     }
 
     fn sessions_needing_work(&self, limit: i64) -> Owned<Vec<(String, String)>> {
@@ -438,11 +463,13 @@ impl Storage for KvStore {
     }
 
     fn claim_turn_ends(&self, limit: i64) -> Owned<Vec<TurnEnd>> {
-        self.blocking(move |store| store.claim_turn_ends(limit))
+        let store = self.clone();
+        Box::pin(async move { store.claim_turn_ends(limit).await })
     }
 
     fn delete_turn_end(&self, id: i64) -> Owned<()> {
-        self.blocking(move |store| store.delete_turn_end(id))
+        let store = self.clone();
+        Box::pin(async move { store.delete_turn_end(id).await })
     }
 
     fn dead_letter(
@@ -452,10 +479,8 @@ impl Storage for KvStore {
         reason: String,
         turn_end: Option<Value>,
     ) -> Owned<bool> {
-        let lease = lease.clone();
-        self.blocking(move |store| {
-            store.dead_letter(&lease, &inbox_ids, &reason, turn_end.as_ref())
-        })
+        let (store, lease) = (self.clone(), lease.clone());
+        Box::pin(async move { store.dead_letter(lease, inbox_ids, reason, turn_end).await })
     }
 
     fn append_live_batch(
@@ -465,8 +490,8 @@ impl Storage for KvStore {
         events: Vec<Value>,
         notify_remote: bool,
     ) -> Owned<Option<i64>> {
-        let (agent, key) = strings([agent, key]);
-        self.blocking(move |store| store.append_live(&agent, &key, events, notify_remote))
+        let (store, (agent, key)) = (self.clone(), strings([agent, key]));
+        Box::pin(async move { store.append_live(agent, key, events, notify_remote).await })
     }
 
     fn notify_live(&self, agent: &str, key: &str, seq: i64) -> Owned<()> {
@@ -496,26 +521,96 @@ impl Storage for KvStore {
     }
 
     fn fork(&self, fork: Fork<'_>) -> Owned<i64, ForkError> {
-        let (agent, key) = strings([fork.agent, fork.key]);
-        let (into_agent, into_key) = strings([fork.into_agent, fork.into_key]);
-        let through_turn = fork.through_turn.map(str::to_owned);
-        self.blocking(move |store| {
-            store.fork(Fork {
-                agent: &agent,
-                key: &key,
-                into_agent: &into_agent,
-                into_key: &into_key,
-                through_turn: through_turn.as_deref(),
-            })
-        })
+        let store = self.clone();
+        let fork = lifecycle::OwnedFork::from(fork);
+        Box::pin(async move { store.fork(fork).await })
     }
 
     fn prune(&self, retention: Retention) -> Owned<Pruned> {
-        self.blocking(move |store| store.prune(retention))
+        let store = self.clone();
+        Box::pin(async move { store.prune(retention).await })
     }
 
     fn delete_session(&self, agent: &str, key: &str) -> Owned<Deleted> {
-        let (agent, key) = strings([agent, key]);
-        self.blocking(move |store| store.delete_session(&agent, &key))
+        let (store, (agent, key)) = (self.clone(), strings([agent, key]));
+        Box::pin(async move { store.delete_session(agent, key).await })
+    }
+}
+
+#[cfg(all(test, any(feature = "redb", feature = "sled")))]
+mod tests {
+    #![expect(clippy::unwrap_used, reason = "tests fail loudly on setup errors")]
+
+    use super::*;
+
+    fn entry(key: &[u8], value: &[u8]) -> Entry {
+        (key.to_vec(), value.to_vec())
+    }
+
+    /// `last` and `count` in a read and in a batch with uncommitted changes.
+    fn reads_the_last_entry_and_counts_under_a_prefix(engine: &dyn Engine) {
+        let mut batch = engine.begin().unwrap();
+        for key in [
+            &b"a1"[..],
+            b"b1",
+            b"b2",
+            b"b3",
+            b"c1",
+            b"x\xff\x01",
+            b"x\xff\x02",
+        ] {
+            batch.put(key, key).unwrap();
+        }
+        batch.put(b"y", b"y").unwrap();
+        batch.put(b"\xff\x01", b"top").unwrap();
+        batch.commit(true).unwrap();
+        engine
+            .read(&mut |read| {
+                assert_eq!(read.last(b"b")?, Some(entry(b"b3", b"b3")));
+                assert_eq!(read.count(b"b")?, 3);
+                assert_eq!(
+                    read.last(b"x\xff")?,
+                    Some(entry(b"x\xff\x02", b"x\xff\x02"))
+                );
+                assert_eq!(read.count(b"x\xff")?, 2);
+                assert_eq!(read.last(b"\xff")?, Some(entry(b"\xff\x01", b"top")));
+                assert_eq!((read.last(b"d")?, read.count(b"d")?), (None, 0));
+                Ok(())
+            })
+            .unwrap();
+
+        let mut batch = engine.begin().unwrap();
+        batch.delete(b"b3").unwrap();
+        batch.put(b"b0", b"new").unwrap();
+        assert_eq!(batch.last(b"b").unwrap(), Some(entry(b"b2", b"b2")));
+        assert_eq!(batch.count(b"b").unwrap(), 3);
+        batch.put(b"b2", b"changed").unwrap();
+        assert_eq!(batch.last(b"b").unwrap(), Some(entry(b"b2", b"changed")));
+        for key in [&b"b0"[..], b"b1", b"b2"] {
+            batch.delete(key).unwrap();
+        }
+        assert_eq!(
+            (batch.last(b"b").unwrap(), batch.count(b"b").unwrap()),
+            (None, 0)
+        );
+        batch.put(b"b9", b"late").unwrap();
+        assert_eq!(batch.last(b"b").unwrap(), Some(entry(b"b9", b"late")));
+        assert_eq!(batch.count(b"b").unwrap(), 1);
+    }
+
+    #[cfg(feature = "redb")]
+    #[test]
+    fn redb_reads_the_last_entry_and_counts_under_a_prefix() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = redb::Redb::open(dir.path().join("newt.redb")).unwrap();
+        reads_the_last_entry_and_counts_under_a_prefix(&engine);
+    }
+
+    #[cfg(feature = "sled")]
+    #[test]
+    fn sled_reads_the_last_entry_and_counts_under_a_prefix() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = sled::Sled::open(dir.path().join("newt.sled")).unwrap();
+        reads_the_last_entry_and_counts_under_a_prefix(&engine);
     }
 }

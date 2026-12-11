@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use super::{Batch, Engine, Entries, Read, Write};
+use super::{Batch, Engine, Entries, Entry, Read, Write};
 use crate::store::StoreError;
 
 #[derive(Debug)]
@@ -64,6 +64,24 @@ impl Read for Snapshot<'_> {
 
     fn range(&self, prefix: &[u8], start: &[u8], limit: usize) -> Result<Entries, StoreError> {
         range(self.0, prefix, start, limit)
+    }
+
+    fn last(&self, prefix: &[u8]) -> Result<Option<Entry>, StoreError> {
+        self.0
+            .scan_prefix(prefix)
+            .next_back()
+            .transpose()
+            .map_err(StoreError::new)
+            .map(|entry| entry.map(|(key, value)| (key.to_vec(), value.to_vec())))
+    }
+
+    fn count(&self, prefix: &[u8]) -> Result<usize, StoreError> {
+        let mut count = 0;
+        for key in self.0.scan_prefix(prefix).keys() {
+            key.map_err(StoreError::new)?;
+            count += 1;
+        }
+        Ok(count)
     }
 }
 

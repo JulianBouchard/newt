@@ -123,7 +123,7 @@ impl KvStore {
             let Some(session) = rows::session(read, agent, key)? else {
                 return Ok(None);
             };
-            let history = read.scan(&keys::session(keys::HISTORY, agent, key))?.len();
+            let history = read.count(&keys::session(keys::HISTORY, agent, key))?;
             Ok(Some(SessionStatus {
                 lease_owner: session.lease_owner,
                 lease_epoch: session.lease_epoch,
@@ -134,22 +134,25 @@ impl KvStore {
         })
     }
 
-    pub(super) fn accept(
+    pub(super) async fn accept(
         &self,
-        agent: &str,
-        key: &str,
-        event: &InboundEvent,
+        agent: String,
+        key: String,
+        event: InboundEvent,
         detail: LiveDetail,
     ) -> Result<Accepted, AcceptError> {
-        let max_pending = self.max_pending.cap(agent);
+        let max_pending = self.max_pending.cap(&agent);
         let hash = event.content_hash();
-        let outcome = self.write(true, |write| {
-            add_event(write, agent, key, event, detail, &hash, max_pending)
-        })?;
+        let outcome = self
+            .write(true, {
+                let (agent, key, hash) = (agent.clone(), key.clone(), hash.clone());
+                move |write| add_event(write, &agent, &key, &event, detail, &hash, max_pending)
+            })
+            .await?;
         match outcome {
             Outcome::Added { inbox_id, live_seq } => {
-                self.publish(Notified::Inbox(live_topic(agent, key)));
-                self.publish(Notified::Live(live_payload(agent, key, live_seq)));
+                self.publish(Notified::Inbox(live_topic(&agent, &key)));
+                self.publish(Notified::Live(live_payload(&agent, &key, live_seq)));
                 Ok(Accepted {
                     inbox_id,
                     duplicate: false,
@@ -173,38 +176,42 @@ impl KvStore {
         }
     }
 
-    pub(super) fn request_cancel(
+    pub(super) async fn request_cancel(
         &self,
-        agent: &str,
-        key: &str,
-        turn: Option<&str>,
+        agent: String,
+        key: String,
+        turn: Option<String>,
     ) -> Result<CancelRequest, StoreError> {
-        let request = self.write(true, |write| {
-            let now = now_ms();
-            let Some(mut session) = rows::session(&*write, agent, key)? else {
-                return Ok(CancelRequest::SessionNotFound);
-            };
-            if !session.lease_live(now) {
-                return Ok(CancelRequest::NotRunning);
-            }
-            let running = rows::journal(&*write, agent, key)?
-                .into_iter()
-                .filter(|row| row.kind == "start")
-                .max_by_key(|row| row.created_at)
-                .map(|row| row.turn_id);
-            let Some(running) = running.filter(|running| turn.is_none_or(|turn| turn == running))
-            else {
-                return Ok(CancelRequest::NotRunning);
-            };
-            if session.cancel_turn.as_deref() != Some(running.as_str()) {
-                session.cancel_requested_at = Some(now);
-            }
-            session.cancel_turn = Some(running.clone());
-            rows::put_session(write, agent, key, &session)?;
-            Ok(CancelRequest::Requested(running))
-        })?;
+        let topic = live_topic(&agent, &key);
+        let request = self
+            .write(true, move |write| {
+                let now = now_ms();
+                let Some(mut session) = rows::session(&*write, &agent, &key)? else {
+                    return Ok(CancelRequest::SessionNotFound);
+                };
+                if !session.lease_live(now) {
+                    return Ok(CancelRequest::NotRunning);
+                }
+                let running = rows::journal(&*write, &agent, &key)?
+                    .into_iter()
+                    .filter(|row| row.kind == "start")
+                    .max_by_key(|row| row.created_at)
+                    .map(|row| row.turn_id);
+                let Some(running) =
+                    running.filter(|running| turn.as_ref().is_none_or(|turn| turn == running))
+                else {
+                    return Ok(CancelRequest::NotRunning);
+                };
+                if session.cancel_turn.as_deref() != Some(running.as_str()) {
+                    session.cancel_requested_at = Some(now);
+                }
+                session.cancel_turn = Some(running.clone());
+                rows::put_session(write, &agent, &key, &session)?;
+                Ok(CancelRequest::Requested(running))
+            })
+            .await?;
         if matches!(request, CancelRequest::Requested(_)) {
-            self.publish(Notified::Cancel(live_topic(agent, key)));
+            self.publish(Notified::Cancel(topic));
         }
         Ok(request)
     }
@@ -222,36 +229,37 @@ impl KvStore {
         })
     }
 
-    pub(super) fn claim(
+    pub(super) async fn claim(
         &self,
-        agent: &str,
-        key: &str,
-        owner: &str,
+        agent: String,
+        key: String,
+        owner: String,
         ttl: Duration,
     ) -> Result<Option<Lease>, StoreError> {
-        self.write(true, |write| {
+        self.write(true, move |write| {
             let now = now_ms();
-            let Some(mut session) = rows::session(&*write, agent, key)? else {
+            let Some(mut session) = rows::session(&*write, &agent, &key)? else {
                 return Ok(None);
             };
             if !session.lease_free(now) || session.backing_off(now) {
                 return Ok(None);
             }
             let taken_over = session.lease_owner.is_some();
-            session.lease_owner = Some(owner.to_owned());
+            session.lease_owner = Some(owner.clone());
             session.lease_epoch += 1;
             session.lease_expires_at = Some(after_seconds(now, ttl.as_secs_f64()));
             session.failed_attempts += i32::from(taken_over);
-            rows::put_session(write, agent, key, &session)?;
+            rows::put_session(write, &agent, &key, &session)?;
             Ok(Some(Lease {
-                agent: agent.to_owned(),
-                key: key.to_owned(),
-                owner: owner.to_owned(),
+                agent,
+                key,
+                owner,
                 epoch: session.lease_epoch,
                 failed_attempts: session.failed_attempts,
                 taken_over,
             }))
         })
+        .await
     }
 
     pub(super) fn pending_lane(&self, agent: &str, key: &str) -> Result<Lane, StoreError> {
@@ -269,26 +277,28 @@ impl KvStore {
     }
 
     /// Changes the session while `lease` holds it; `None` when it does not.
-    fn update_held<T>(
+    async fn update_held<T: Send + 'static>(
         &self,
-        lease: &Lease,
-        change: impl FnOnce(&mut SessionRow, i64) -> T,
+        lease: Lease,
+        change: impl FnOnce(&mut SessionRow, i64) -> T + Send + 'static,
     ) -> Result<Option<T>, StoreError> {
-        self.write(true, |write| {
+        self.write(true, move |write| {
             let Some(mut session) = rows::session(&*write, &lease.agent, &lease.key)? else {
                 return Ok(None);
             };
-            if !session.holds(lease) {
+            if !session.holds(&lease) {
                 return Ok(None);
             }
             let out = change(&mut session, now_ms());
             rows::put_session(write, &lease.agent, &lease.key, &session)?;
             Ok(Some(out))
         })
+        .await
     }
 
-    pub(super) fn release(&self, lease: &Lease) -> Result<(), StoreError> {
-        self.update_held(lease, |session, _| session.release())?;
+    pub(super) async fn release(&self, lease: Lease) -> Result<(), StoreError> {
+        self.update_held(lease, |session, _| session.release())
+            .await?;
         Ok(())
     }
 
@@ -300,46 +310,49 @@ impl KvStore {
         })
     }
 
-    pub(super) fn release_with_backoff(
+    pub(super) async fn release_with_backoff(
         &self,
-        lease: &Lease,
+        lease: Lease,
         base_seconds: f64,
     ) -> Result<i32, StoreError> {
-        let attempts = self.update_held(lease, |session, now| {
-            let backoff =
-                (base_seconds * 2_f64.powi(session.failed_attempts)).min(MAX_BACKOFF_SECONDS);
-            session.release();
-            session.failed_attempts += 1;
-            session.retry_after = Some(after_seconds(now, backoff));
-            session.failed_attempts
-        })?;
+        let attempts = self
+            .update_held(lease, move |session, now| {
+                let backoff =
+                    (base_seconds * 2_f64.powi(session.failed_attempts)).min(MAX_BACKOFF_SECONDS);
+                session.release();
+                session.failed_attempts += 1;
+                session.retry_after = Some(after_seconds(now, backoff));
+                session.failed_attempts
+            })
+            .await?;
         Ok(attempts.unwrap_or(0))
     }
 
-    pub(super) fn heartbeat(
+    pub(super) async fn heartbeat(
         &self,
-        owner: &str,
+        owner: String,
         ttl: Duration,
-        running: &[(String, String)],
+        running: Vec<(String, String)>,
     ) -> Result<Vec<(String, String, String)>, StoreError> {
-        self.write(true, |write| {
+        self.write(true, move |write| {
             let expires = after_seconds(now_ms(), ttl.as_secs_f64());
             let mut cancelled = Vec::new();
             for (agent, key) in running {
-                let Some(mut session) = rows::session(&*write, agent, key)? else {
+                let Some(mut session) = rows::session(&*write, &agent, &key)? else {
                     continue;
                 };
-                if session.lease_owner.as_deref() != Some(owner) {
+                if session.lease_owner.as_deref() != Some(owner.as_str()) {
                     continue;
                 }
                 session.lease_expires_at = Some(expires);
-                rows::put_session(write, agent, key, &session)?;
+                rows::put_session(write, &agent, &key, &session)?;
                 if let Some(turn) = session.cancel_turn {
-                    cancelled.push((agent.clone(), key.clone(), turn));
+                    cancelled.push((agent, key, turn));
                 }
             }
             Ok(cancelled)
         })
+        .await
     }
 
     pub(super) fn sessions_needing_work(

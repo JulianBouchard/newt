@@ -1,5 +1,5 @@
-//! Where an embedded store's time goes: waiting to join a group commit,
-//! the commit itself, flushes. Built with the `kv-profile` feature, every
+//! Where an embedded store's time goes: a write from submit to answer, the
+//! group commit itself, reads waiting for a blocking thread. Built with the `kv-profile` feature, every
 //! sample is kept in memory for [`report`]; otherwise recording does nothing.
 
 use std::time::Instant;

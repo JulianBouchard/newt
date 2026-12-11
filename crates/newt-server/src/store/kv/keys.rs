@@ -52,9 +52,15 @@ pub(super) fn event_id(agent: &str, key: &str, event_id: &str) -> Vec<u8> {
     out
 }
 
-pub(super) fn journal(agent: &str, key: &str, turn_id: &str, seq: i32) -> Vec<u8> {
+/// The prefix of every journal row of one turn.
+pub(super) fn journal_turn(agent: &str, key: &str, turn_id: &str) -> Vec<u8> {
     let mut out = session(JOURNAL, agent, key);
     push_text(&mut out, turn_id);
+    out
+}
+
+pub(super) fn journal(agent: &str, key: &str, turn_id: &str, seq: i32) -> Vec<u8> {
+    let mut out = journal_turn(agent, key, turn_id);
     push_i32(&mut out, seq);
     out
 }
@@ -63,6 +69,13 @@ pub(super) fn turn_end(id: i64) -> Vec<u8> {
     let mut out = vec![TURN_END];
     push_i64(&mut out, id);
     out
+}
+
+/// The first key after `key` and every key it prefixes.
+pub(super) fn past(key: &[u8]) -> Vec<u8> {
+    let mut next = key.to_vec();
+    next.push(0);
+    next
 }
 
 /// The agent and key of a key made by [`session`] or one of the functions
@@ -102,6 +115,14 @@ mod tests {
         let long = numbered(INBOX, "a", "k2", 1);
         assert!(!long.starts_with(&short));
         assert!(numbered(INBOX, "a", "k", 1).starts_with(&short));
+    }
+
+    #[test]
+    fn a_turn_prefix_covers_only_that_turn() {
+        let turn = journal_turn("a", "k", "t1");
+        assert!(journal("a", "k", "t1", 0).starts_with(&turn));
+        assert!(!journal("a", "k", "t10", 0).starts_with(&turn));
+        assert!(!journal("a", "k2", "t1", 0).starts_with(&turn));
     }
 
     #[test]

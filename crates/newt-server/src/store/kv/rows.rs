@@ -1,6 +1,7 @@
 //! The rows the key-value store keeps, stored as JSON, and the helpers that
 //! read and write them inside a transaction.
 
+use newt_core::message::Message;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -99,6 +100,27 @@ pub(super) struct HistoryRow {
     pub created_at: i64,
 }
 
+/// A [`HistoryRow`] to write, borrowing its message instead of holding it as
+/// a [`Value`].
+#[derive(Serialize)]
+pub(super) struct NewHistoryRow<'a> {
+    pub seq: i64,
+    pub turn_id: &'a str,
+    pub kind: &'a str,
+    pub entry: &'a Message,
+    pub tokens: i32,
+    pub created_at: i64,
+}
+
+/// A [`HistoryRow`] without its entry.
+#[derive(Debug, Deserialize)]
+pub(super) struct HistoryMeta {
+    pub seq: i64,
+    pub turn_id: String,
+    pub kind: String,
+    pub tokens: i32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct CheckpointRow {
     pub through_seq: i64,
@@ -134,7 +156,7 @@ pub(super) struct TurnEndRow {
     pub next_attempt_at: i64,
 }
 
-fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, StoreError> {
+pub(super) fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, StoreError> {
     serde_json::from_slice(bytes).map_err(StoreError::new)
 }
 
@@ -181,19 +203,64 @@ pub(super) fn range<T: DeserializeOwned>(
         .collect()
 }
 
-/// A session's history rows after `seq`, in order.
+/// The last row under `prefix`.
+pub(super) fn last<T: DeserializeOwned>(
+    read: &dyn Read,
+    prefix: &[u8],
+) -> Result<Option<T>, StoreError> {
+    read.last(prefix)?
+        .map(|(_, bytes)| decode(&bytes))
+        .transpose()
+}
+
+/// A session's history rows after `seq`, in order, without their entries.
 pub(super) fn history_after(
     read: &dyn Read,
     agent: &str,
     key: &str,
     seq: i64,
-) -> Result<Vec<HistoryRow>, StoreError> {
+) -> Result<Vec<HistoryMeta>, StoreError> {
     range(
         read,
         &keys::session(keys::HISTORY, agent, key),
         &keys::numbered(keys::HISTORY, agent, key, seq.saturating_add(1)),
         usize::MAX,
     )
+}
+
+/// The messages of a session's history after `seq`, in order. Each row is
+/// parsed once, straight into its [`Message`].
+pub(super) fn messages_after(
+    read: &dyn Read,
+    agent: &str,
+    key: &str,
+    seq: i64,
+) -> Result<Vec<Message>, StoreError> {
+    #[derive(Deserialize)]
+    struct Row {
+        kind: String,
+        entry: Message,
+    }
+    #[derive(Deserialize)]
+    struct Kind {
+        kind: String,
+    }
+    let entries = read.range(
+        &keys::session(keys::HISTORY, agent, key),
+        &keys::numbered(keys::HISTORY, agent, key, seq.saturating_add(1)),
+        usize::MAX,
+    )?;
+    let mut messages = Vec::with_capacity(entries.len());
+    for (_, bytes) in entries {
+        match serde_json::from_slice::<Row>(&bytes) {
+            Ok(row) if row.kind == "message" => messages.push(row.entry),
+            Err(error) if decode::<Kind>(&bytes)?.kind == "message" => {
+                return Err(StoreError::new(error));
+            }
+            Ok(_) | Err(_) => {}
+        }
+    }
+    Ok(messages)
 }
 
 /// Every row under `prefix` with its key, in key order.
@@ -297,12 +364,16 @@ pub(super) fn delete_all(
     table: u8,
     agent: &str,
     key: &str,
-) -> Result<u64, StoreError> {
-    let rows = write.scan(&keys::session(table, agent, key))?;
-    for (row_key, _) in &rows {
-        write.delete(row_key)?;
+) -> Result<(), StoreError> {
+    delete_prefix(write, &keys::session(table, agent, key))
+}
+
+/// Deletes every row under `prefix`.
+pub(super) fn delete_prefix(write: &mut dyn Write, prefix: &[u8]) -> Result<(), StoreError> {
+    for (row_key, _) in write.scan(prefix)? {
+        write.delete(&row_key)?;
     }
-    Ok(u64::try_from(rows.len()).unwrap_or(u64::MAX))
+    Ok(())
 }
 
 /// Marks inbox rows consumed, keeping the session's pending count right.

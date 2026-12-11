@@ -7,37 +7,42 @@ use super::{KvStore, keys};
 use crate::store::{LiveEvent, Notified, StoreError, live_payload};
 
 impl KvStore {
-    pub(super) fn append_live(
+    pub(super) async fn append_live(
         &self,
-        agent: &str,
-        key: &str,
+        agent: String,
+        key: String,
         events: Vec<Value>,
         notify_remote: bool,
     ) -> Result<Option<i64>, StoreError> {
         if events.is_empty() {
             return Ok(None);
         }
-        let last = self.write(false, |write| {
-            let mut session = rows::session(&*write, agent, key)?
-                .ok_or_else(|| StoreError::new("no such session"))?;
-            let now = now_ms();
-            for event in events {
-                session.next_live_seq += 1;
-                rows::put(
-                    write,
-                    &keys::numbered(keys::LIVE, agent, key, session.next_live_seq),
-                    &LiveRow {
-                        seq: session.next_live_seq,
-                        event,
-                        created_at: now,
-                    },
-                )?;
-            }
-            rows::put_session(write, agent, key, &session)?;
-            Ok(session.next_live_seq)
-        })?;
+        let last = self
+            .write(false, {
+                let (agent, key) = (agent.clone(), key.clone());
+                move |write| {
+                    let mut session = rows::session(&*write, &agent, &key)?
+                        .ok_or_else(|| StoreError::new("no such session"))?;
+                    let now = now_ms();
+                    for event in events {
+                        session.next_live_seq += 1;
+                        rows::put(
+                            write,
+                            &keys::numbered(keys::LIVE, &agent, &key, session.next_live_seq),
+                            &LiveRow {
+                                seq: session.next_live_seq,
+                                event,
+                                created_at: now,
+                            },
+                        )?;
+                    }
+                    rows::put_session(write, &agent, &key, &session)?;
+                    Ok(session.next_live_seq)
+                }
+            })
+            .await?;
         if notify_remote {
-            self.publish(Notified::Live(live_payload(agent, key, last)));
+            self.publish(Notified::Live(live_payload(&agent, &key, last)));
         }
         Ok(Some(last))
     }

@@ -108,6 +108,7 @@ contract!(
     forks_copy_history_up_to_a_turn,
     deleting_a_session_waits_for_its_lease_and_frees_its_event_ids,
     retention_prunes_consumed_events,
+    retention_prunes_only_old_rows_in_every_session,
     listeners_hear_events_and_cancels,
 );
 
@@ -928,6 +929,74 @@ async fn retention_prunes_consumed_events(make: Make) {
         .await
         .unwrap();
     assert!(!again.duplicate, "a pruned event id can arrive again");
+}
+
+async fn retention_prunes_only_old_rows_in_every_session(make: Make) {
+    let store = store(make);
+    let a1 = accept(&store, "a", "a1").await;
+    let a2 = accept(&store, "a", "a2").await;
+    let b1 = accept(&store, "b", "b1").await;
+    accept(&store, "c", "c1").await;
+    let a = claim(&store, "a", "one").await;
+    store
+        .commit_turn(&a, commit("t1", &["x"], vec![a1]), TTL)
+        .await
+        .unwrap();
+    let b = claim(&store, "b", "one").await;
+    store
+        .commit_turn(&b, commit("t1", &["x"], vec![b1]), TTL)
+        .await
+        .unwrap();
+
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    store
+        .commit_turn(&a, commit("t2", &["y"], vec![a2]), TTL)
+        .await
+        .unwrap();
+    let a3 = accept(&store, "a", "a3").await;
+    store
+        .commit_turn(&a, commit("t3", &["z"], vec![a3]), TTL)
+        .await
+        .unwrap();
+    accept(&store, "b", "b2").await;
+    store
+        .append_live_batch(A, "c", vec![json!({ "n": 1 })], false)
+        .await
+        .unwrap();
+    let pruned = store
+        .prune(Retention {
+            inbox: Some(Duration::from_secs(1)),
+            live: Some(Duration::from_secs(1)),
+        })
+        .await
+        .unwrap();
+    assert_eq!((pruned.inbox, pruned.live), (2, 4));
+
+    for (key, kept) in [("a", vec![3]), ("b", vec![2]), ("c", vec![2])] {
+        let seqs: Vec<i64> = store
+            .live_since(A, key, 0, 10)
+            .await
+            .unwrap()
+            .iter()
+            .map(|event| event.seq)
+            .collect();
+        assert_eq!(seqs, kept, "live feed of {key}");
+    }
+    assert_eq!(store.pending_events(&b).await.unwrap().len(), 1);
+    for (key, id, kept) in [
+        ("a", "a1", false),
+        ("a", "a2", true),
+        ("a", "a3", true),
+        ("b", "b1", false),
+        ("b", "b2", true),
+        ("c", "c1", true),
+    ] {
+        let accepted = store
+            .accept_event(A, key, &event(id, id), LiveDetail::default())
+            .await
+            .unwrap();
+        assert_eq!(accepted.duplicate, kept, "{key}/{id}");
+    }
 }
 
 async fn listeners_hear_events_and_cancels(make: Make) {

@@ -6,7 +6,7 @@ use std::path::Path;
 
 use ::redb::{Database, Durability, ReadableDatabase, ReadableTable, TableDefinition};
 
-use super::{Batch, Engine, Entries, Read, Write};
+use super::{Batch, Engine, Entries, Entry, Read, Write};
 use crate::store::StoreError;
 
 const TABLE: TableDefinition<&[u8], &[u8]> = TableDefinition::new("newt");
@@ -52,6 +52,54 @@ fn range<T: ReadableTable<&'static [u8], &'static [u8]>>(
     Ok(out)
 }
 
+/// The first key after every key that starts with `prefix`; `None` when no
+/// key is.
+fn prefix_end(prefix: &[u8]) -> Option<Vec<u8>> {
+    let mut end = prefix.to_vec();
+    while let Some(byte) = end.pop() {
+        if byte < u8::MAX {
+            end.push(byte + 1);
+            return Some(end);
+        }
+    }
+    None
+}
+
+/// The entries whose keys start with `prefix`.
+fn under<'t, T: ReadableTable<&'static [u8], &'static [u8]>>(
+    table: &'t T,
+    prefix: &[u8],
+) -> Result<::redb::Range<'t, &'static [u8], &'static [u8]>, StoreError> {
+    match prefix_end(prefix) {
+        Some(end) => table.range(prefix..end.as_slice()),
+        None => table.range(prefix..),
+    }
+    .map_err(StoreError::new)
+}
+
+fn last<T: ReadableTable<&'static [u8], &'static [u8]>>(
+    table: &T,
+    prefix: &[u8],
+) -> Result<Option<Entry>, StoreError> {
+    under(table, prefix)?
+        .next_back()
+        .transpose()
+        .map_err(StoreError::new)
+        .map(|entry| entry.map(|(key, value)| (key.value().to_vec(), value.value().to_vec())))
+}
+
+fn count<T: ReadableTable<&'static [u8], &'static [u8]>>(
+    table: &T,
+    prefix: &[u8],
+) -> Result<usize, StoreError> {
+    let mut count = 0;
+    for entry in under(table, prefix)? {
+        entry.map_err(StoreError::new)?;
+        count += 1;
+    }
+    Ok(count)
+}
+
 struct Snapshot(::redb::ReadOnlyTable<&'static [u8], &'static [u8]>);
 
 impl Read for Snapshot {
@@ -65,6 +113,14 @@ impl Read for Snapshot {
 
     fn range(&self, prefix: &[u8], start: &[u8], limit: usize) -> Result<Entries, StoreError> {
         range(&self.0, prefix, start, limit)
+    }
+
+    fn last(&self, prefix: &[u8]) -> Result<Option<Entry>, StoreError> {
+        last(&self.0, prefix)
+    }
+
+    fn count(&self, prefix: &[u8]) -> Result<usize, StoreError> {
+        count(&self.0, prefix)
     }
 }
 
@@ -88,6 +144,14 @@ impl Read for Transaction {
 
     fn range(&self, prefix: &[u8], start: &[u8], limit: usize) -> Result<Entries, StoreError> {
         range(&self.table()?, prefix, start, limit)
+    }
+
+    fn last(&self, prefix: &[u8]) -> Result<Option<Entry>, StoreError> {
+        last(&self.table()?, prefix)
+    }
+
+    fn count(&self, prefix: &[u8]) -> Result<usize, StoreError> {
+        count(&self.table()?, prefix)
     }
 }
 
