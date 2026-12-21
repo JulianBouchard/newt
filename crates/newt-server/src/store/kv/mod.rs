@@ -2,7 +2,8 @@
 //!
 //! [`KvStore`] holds newt's semantics once; an [`Engine`] only gets, puts,
 //! deletes and scans keys in a transaction that commits all or nothing.
-//! [`redb`](self::redb) and [`sled`](self::sled) are the engines. Leases
+//! The engines are `redb` and `sled`, each behind its feature, and
+//! [`memory`], which keeps nothing on disk. Leases
 //! still fence a crashed turn's writes, but nothing is shared between
 //! processes: notifications stay in this process.
 //!
