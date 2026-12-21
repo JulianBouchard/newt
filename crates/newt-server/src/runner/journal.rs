@@ -23,6 +23,9 @@ type Waiter = (Ack, bool);
 /// Writes journal entries in order, each call as one statement, and answers the
 /// writers waiting on them. A flush (a waiter with no entry) waits only for the
 /// entries queued before it, so it never waits for a write that came later.
+/// What a writer waits on survives newt's process ending: the store is
+/// flushed before it is confirmed, so a store that goes down with newt has it
+/// on disk.
 struct Writer {
     store: Store,
     lease: Lease,
@@ -33,6 +36,26 @@ struct Writer {
 }
 
 impl Writer {
+    async fn append(&mut self, entries: Vec<JournalEntry>, durable: bool) -> Result<(), String> {
+        if entries.is_empty() {
+            return Ok(());
+        }
+        let count = entries.len();
+        let written = self
+            .store
+            .append_journal_batch(&self.lease, &self.turn_id, self.seq, entries, durable)
+            .await;
+        self.seq += i32::try_from(count).unwrap_or(i32::MAX);
+        match written {
+            Ok(true) => Ok(()),
+            Ok(false) => {
+                self.lease_lost.cancel();
+                Err("the lease moved to another owner".to_owned())
+            }
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
     async fn write(&mut self, entries: Vec<JournalEntry>, durable: bool, acks: Vec<Ack>) {
         let result = if self.broken.load(Ordering::Relaxed) {
             if !entries.is_empty() {
@@ -42,23 +65,12 @@ impl Writer {
                 );
             }
             Err(BROKEN.to_owned())
-        } else if entries.is_empty() {
-            Ok(())
         } else {
             let count = entries.len();
-            let written = self
-                .store
-                .append_journal_batch(&self.lease, &self.turn_id, self.seq, entries, durable)
-                .await;
-            self.seq += i32::try_from(count).unwrap_or(i32::MAX);
-            let result = match written {
-                Ok(true) => Ok(()),
-                Ok(false) => {
-                    self.lease_lost.cancel();
-                    Err("the lease moved to another owner".to_owned())
-                }
-                Err(error) => Err(error.to_string()),
-            };
+            let mut result = self.append(entries, durable).await;
+            if result.is_ok() && !acks.is_empty() {
+                result = self.store.flush().await.map_err(|error| error.to_string());
+            }
             if let Err(error) = &result {
                 self.broken.store(true, Ordering::Relaxed);
                 tracing::warn!(%error, entries = count, "journal entries not written");

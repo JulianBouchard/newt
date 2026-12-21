@@ -278,8 +278,7 @@ impl KvStore {
             }
         }
         if pruned != Pruned::default() && self.durability == crate::store::Durability::Full {
-            self.blocking(|store| super::flush(&*store.engine, &store.unflushed))
-                .await?;
+            self.disk.flush(std::sync::Arc::clone(&self.engine)).await?;
         }
         Ok(pruned)
     }

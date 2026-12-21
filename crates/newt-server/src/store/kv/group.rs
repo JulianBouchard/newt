@@ -20,6 +20,7 @@ use std::time::Instant;
 
 use tokio::sync::oneshot;
 
+use super::disk::Disk;
 use super::{Batch, Engine, Entries, Entry, Read, Write, profile};
 use crate::store::StoreError;
 
@@ -61,12 +62,12 @@ impl Drop for Group {
 }
 
 impl Group {
-    /// Starts the writer thread on `engine`.
-    pub(super) fn start(engine: Arc<dyn Engine>) -> Self {
+    /// Starts the writer thread on `engine`, counting its commits on `disk`.
+    pub(super) fn start(engine: Arc<dyn Engine>, disk: Arc<Disk>) -> Self {
         let (jobs, queue) = mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("newt-kv-writer".to_owned())
-            .spawn(move || write_batches(&*engine, &queue));
+            .spawn(move || write_batches(&*engine, &disk, &queue));
         let writer = spawned
             .inspect_err(|error| {
                 tracing::error!(%error, "could not start the store's writer; every write fails");
@@ -117,7 +118,7 @@ impl Group {
 
 /// The writer thread: one batch at a time, each holding every job queued
 /// when it began.
-fn write_batches(engine: &dyn Engine, jobs: &mpsc::Receiver<Job>) {
+fn write_batches(engine: &dyn Engine, disk: &Disk, jobs: &mpsc::Receiver<Job>) {
     let mut queued = VecDeque::new();
     loop {
         if queued.is_empty() {
@@ -127,14 +128,14 @@ fn write_batches(engine: &dyn Engine, jobs: &mpsc::Receiver<Job>) {
             queued.push_back(job);
         }
         queued.extend(jobs.try_iter());
-        write_batch(engine, &mut queued);
+        write_batch(engine, disk, &mut queued);
     }
 }
 
 /// Runs the queued jobs in one batch and commits it. When undoing a body
 /// fails the batch is abandoned: the writes already in it fail, and the jobs
 /// still queued go to the next batch.
-fn write_batch(engine: &dyn Engine, queued: &mut VecDeque<Job>) {
+fn write_batch(engine: &dyn Engine, disk: &Disk, queued: &mut VecDeque<Job>) {
     let mut batch = match engine.begin() {
         Ok(batch) => batch,
         Err(error) => {
@@ -178,6 +179,9 @@ fn write_batch(engine: &dyn Engine, queued: &mut VecDeque<Job>) {
     let started = Instant::now();
     let committed = batch.commit(durable);
     profile::record("group commit", started);
+    if committed.is_ok() {
+        disk.committed(durable);
+    }
     for answer in answers {
         answer(committed.as_ref().copied());
     }
@@ -276,7 +280,7 @@ mod tests {
 
     impl Memory {
         fn group(&self) -> Group {
-            Group::start(Arc::new(self.clone()))
+            Group::start(Arc::new(self.clone()), Arc::default())
         }
 
         fn commits(&self) -> usize {

@@ -18,6 +18,7 @@
 //! store that means they can be lost if the process dies before the next
 //! durable commit.
 
+mod disk;
 mod feed;
 mod group;
 mod keys;
@@ -32,7 +33,6 @@ pub mod sled;
 mod turns;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -124,11 +124,10 @@ const NOTIFICATION_BUFFER: usize = 4096;
 pub struct KvStore {
     engine: Arc<dyn Engine>,
     group: Arc<group::Group>,
+    disk: Arc<disk::Disk>,
     notify: broadcast::Sender<Notified>,
     max_pending: PendingCaps,
     durability: Durability,
-    /// A commit since the last durable one was not flushed.
-    unflushed: Arc<AtomicBool>,
     /// Reads running on blocking threads at once.
     calls: Arc<tokio::sync::Semaphore>,
 }
@@ -147,16 +146,17 @@ impl KvStore {
     /// clone of the store is alive.
     pub fn new(engine: impl Engine) -> Self {
         let engine: Arc<dyn Engine> = Arc::new(engine);
+        let disk = Arc::new(disk::Disk::default());
         let store = Self {
-            group: Arc::new(group::Group::start(Arc::clone(&engine))),
+            group: Arc::new(group::Group::start(Arc::clone(&engine), Arc::clone(&disk))),
+            disk,
             engine,
             notify: broadcast::channel(NOTIFICATION_BUFFER).0,
             max_pending: PendingCaps::default(),
             durability: Durability::Relaxed,
-            unflushed: Arc::default(),
             calls: Arc::new(tokio::sync::Semaphore::new(MAX_CALLS)),
         };
-        spawn_flusher(Arc::downgrade(&store.engine), Arc::clone(&store.unflushed));
+        spawn_flusher(Arc::downgrade(&store.engine), Arc::clone(&store.disk));
         store
     }
 
@@ -209,11 +209,7 @@ impl KvStore {
         E: From<StoreError> + Send + 'static,
     {
         let durable = durable && self.durability == Durability::Full;
-        let out = self.group.write(durable, body).await?;
-        if !durable {
-            self.unflushed.store(true, Ordering::Release);
-        }
-        Ok(out)
+        self.group.write(durable, body).await
     }
 
     fn publish(&self, notified: Notified) {
@@ -247,16 +243,9 @@ impl KvStore {
     }
 }
 
-/// Puts every earlier commit on disk, if any commit since the last flush
-/// skipped the disk.
-fn flush(engine: &dyn Engine, unflushed: &AtomicBool) -> Result<(), StoreError> {
-    if unflushed.swap(false, Ordering::AcqRel) {
-        engine.flush()?;
-    }
-    Ok(())
-}
-
-fn spawn_flusher(engine: Weak<dyn Engine>, unflushed: Arc<AtomicBool>) {
+/// Puts commits that skipped the disk on it every [`FLUSH_EVERY`], beside
+/// writes, for as long as the store is alive.
+fn spawn_flusher(engine: Weak<dyn Engine>, disk: Arc<disk::Disk>) {
     let spawned = std::thread::Builder::new()
         .name("newt-kv-flush".to_owned())
         .spawn(move || {
@@ -265,8 +254,7 @@ fn spawn_flusher(engine: Weak<dyn Engine>, unflushed: Arc<AtomicBool>) {
                 let Some(engine) = engine.upgrade() else {
                     return;
                 };
-                if let Err(error) = flush(&*engine, &unflushed) {
-                    unflushed.store(true, Ordering::Release);
+                if let Err(error) = disk.flush_blocking(&*engine) {
                     tracing::error!(%error, "could not flush the store");
                 }
             }
@@ -296,7 +284,8 @@ impl Storage for KvStore {
     }
 
     fn flush(&self) -> Owned<()> {
-        self.blocking(|store| flush(&*store.engine, &store.unflushed))
+        let (disk, engine) = (Arc::clone(&self.disk), Arc::clone(&self.engine));
+        Box::pin(async move { disk.flush(engine).await })
     }
 
     fn listen(&self) -> Owned<Box<dyn Notifications>> {

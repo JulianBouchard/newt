@@ -70,6 +70,7 @@ impl From<sqlx::Error> for ForkError {
 pub struct PgStore {
     pool: PgPool,
     max_pending: PendingCaps,
+    embedded: bool,
 }
 
 impl PgStore {
@@ -77,7 +78,16 @@ impl PgStore {
         Self {
             pool,
             max_pending: PendingCaps::default(),
+            embedded: false,
         }
+    }
+
+    /// A store whose Postgres runs beside newt and can go down with it, so
+    /// [`Storage::flush`] writes its WAL to disk.
+    #[must_use]
+    pub fn embedded(mut self) -> Self {
+        self.embedded = true;
+        self
     }
 
     /// Per-agent caps on a session's unconsumed events.
@@ -112,6 +122,20 @@ impl Storage for PgStore {
         let pool = self.pool.clone();
         Box::pin(async move {
             sqlx::query("select 1").execute(&pool).await?;
+            Ok(())
+        })
+    }
+
+    /// A Postgres server of its own outlives newt, so there is nothing to do;
+    /// an embedded one flushes its WAL, which holds every commit so far.
+    fn flush(&self) -> Owned<()> {
+        let pool = self.embedded.then(|| self.pool.clone());
+        Box::pin(async move {
+            if let Some(pool) = pool {
+                sqlx::query("select pg_logical_emit_message(false, 'newt', '', true)")
+                    .execute(&pool)
+                    .await?;
+            }
             Ok(())
         })
     }

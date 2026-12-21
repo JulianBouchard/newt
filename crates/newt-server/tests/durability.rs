@@ -45,6 +45,43 @@ async fn postgres_waits_for_the_disk_unless_relaxed() {
     assert_eq!(synchronous_commit(Some(Durability::Relaxed)).await, "off");
 }
 
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_embedded_postgres_flush_puts_every_commit_so_far_in_the_wal_on_disk(
+    pool: sqlx::PgPool,
+) {
+    let mut connection = pool.acquire().await.unwrap();
+    sqlx::query("set synchronous_commit = off")
+        .execute(&mut *connection)
+        .await
+        .unwrap();
+    sqlx::query("create table relaxed_rows (id int)")
+        .execute(&mut *connection)
+        .await
+        .unwrap();
+    sqlx::query("insert into relaxed_rows values (1)")
+        .execute(&mut *connection)
+        .await
+        .unwrap();
+    let written: String = sqlx::query_scalar("select pg_current_wal_insert_lsn()::text")
+        .fetch_one(&mut *connection)
+        .await
+        .unwrap();
+
+    newt_server::store::Store::new(
+        newt_server::store::postgres::PgStore::new(pool.clone()).embedded(),
+    )
+    .flush()
+    .await
+    .unwrap();
+
+    let flushed: bool = sqlx::query_scalar("select pg_current_wal_flush_lsn() >= $1::pg_lsn")
+        .bind(written)
+        .fetch_one(&mut *connection)
+        .await
+        .unwrap();
+    assert!(flushed, "the relaxed commit is in the WAL on disk");
+}
+
 #[test]
 fn embedded_stores_default_to_relaxed_and_postgres_urls_to_full() {
     assert_eq!(config(None).durability(), Durability::Full);

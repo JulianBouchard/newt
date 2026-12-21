@@ -33,10 +33,12 @@ Adding an engine means implementing `Engine` (`read`, `begin`), `Batch` (`commit
 
 - **`full`** (the default with `url_env`): every commit is on disk before newt goes on. Postgres commits with `synchronous_commit = on`; redb and sled flush each group commit.
 - **`relaxed`** (the default for `embedded`, `redb` and `sled`): commits return without waiting, and a crash leaves the store consistent as of an earlier commit. What a crash can lose depends on where the commits wait for their flush:
-  - Postgres (`embedded` or `url_env`) commits with `synchronous_commit = off`: the commit is in Postgres's WAL buffers, in Postgres's own process, and its WAL writer writes it out within about 0.2 to 0.6 s. A crash of newt loses nothing; an OS crash or power cut loses at most those last commits.
+  - Postgres (`embedded` or `url_env`) commits with `synchronous_commit = off`: the commit is in Postgres's WAL buffers, in Postgres's own process, and its WAL writer writes it out within about 0.2 to 0.6 s. A crash of newt alone loses nothing; an OS crash or power cut loses at most those last commits, and so does a crash that takes `embedded` Postgres down with newt, such as a container killed with `kill -9`.
   - redb commits with `Durability::None` and sled without a flush: the newest commits are in newt's own memory until a background thread flushes them, every half second and on shutdown. Any crash of newt (a panic, the OOM killer, `kill -9`) loses at most that last half second, and so does an OS crash. In a test that posted 20 events and killed newt at once, redb kept none and sled 7; `embedded` Postgres kept all 20.
 
 Whatever the setting, the writes Postgres always makes with `synchronous_commit` off (journal batches that are not `durable`, live feed frames) do not wait for the disk on any backend.
+
+Whatever a crash loses, it never makes a durable or outward tool call run twice under a new id. Before such a call runs, newt flushes the store, so the model response that asked for it outlives newt's process: redb and sled flush, and `embedded` Postgres flushes its WAL (a Postgres server of its own already outlives newt). Calls that ask at the same moment share one flush. After a crash newt resumes the turn from that response, so a call that may have run runs again with its own idempotency key, or an outward one is reported as possibly sent. Up to 2.7.1 newt did not flush there, and a crash that took the store down mid-turn asked the model again and ran every write of the step again under new ids, on `full` too.
 
 There is no `fsync = off`. Postgres with fsync off is as fast as `relaxed`, but an OS crash can corrupt the whole database instead of losing its last commits. `embedded` used to run that way (the crate that runs it starts Postgres with `-F`); it now runs with fsync on.
 
@@ -158,7 +160,7 @@ The same workload in a Linux container on the same Mac (OrbStack), 2 GB, store f
 
 **`embedded` Postgres**
 - One machine, nothing to install; Postgres runs as newt's child process. Within a millisecond or two of redb, with the least newt CPU (Postgres's own is not counted).
-- `relaxed` by default and fsync on: a crash of newt loses nothing, an OS crash at most the last commits.
+- `relaxed` by default and fsync on: a crash of newt alone loses nothing; an OS crash, or one that takes the container down with newt, at most the last commits.
 - The largest on disk and a second process; the Postgres binaries are downloaded on the first start.
 
 **redb**
@@ -172,4 +174,4 @@ The same workload in a Linux container on the same Mac (OrbStack), 2 GB, store f
 - 0.34.7 (2021) is its last stable release, the 1.0 line is still alpha, and it pulls two crates RustSec marks unmaintained (`fxhash`, `instant`), which `cargo deny` would flag in a build with the feature.
 - One process only.
 
-For one machine, `embedded`, which `server.example.toml` uses: within a millisecond or two of redb, and a crash of newt loses nothing. redb with `relaxed` when you want the last millisecond and the last half second may go on a crash. For more than one instance, or every commit on disk, Postgres.
+For one machine, `embedded`, which `server.example.toml` uses: within a millisecond or two of redb, and a crash of newt alone loses nothing. redb with `relaxed` when you want the last millisecond and the last half second may go on a crash. For more than one instance, or every commit on disk, Postgres.

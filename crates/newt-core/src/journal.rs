@@ -48,9 +48,9 @@ pub trait Journal: Send + Sync {
         &self,
         entry: JournalEntry,
     ) -> impl Future<Output = Result<(), JournalError>> + Send;
-    /// Waits until every entry appended so far is written. The database may
-    /// confirm before they reach its disk: they survive newt stopping, not the
-    /// database.
+    /// Waits until every entry appended so far survives newt's process
+    /// ending. A store that can go down with newt has them on disk; a database
+    /// of its own may confirm first, so they survive newt, not the database.
     fn flush_relaxed(&self) -> impl Future<Output = Result<(), JournalError>> + Send {
         std::future::ready(Ok(()))
     }

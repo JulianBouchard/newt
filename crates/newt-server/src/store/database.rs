@@ -112,8 +112,12 @@ pub async fn open<S: std::hash::BuildHasher>(
         );
     }
     let connected = db::connect_and_migrate(config).await?;
+    let mut store = PgStore::new(connected.pool.clone()).with_max_pending(max_pending);
+    if config.embedded.is_some() {
+        store = store.embedded();
+    }
     Ok(Opened {
-        store: Store::new(PgStore::new(connected.pool.clone()).with_max_pending(max_pending)),
+        store: Store::new(store),
         postgres: Some(connected),
     })
 }

@@ -120,10 +120,12 @@ pub enum Durability {
     Full,
     /// Commits return without waiting for the disk, and the store stays
     /// consistent. Postgres loses at most its last commits (well under a
-    /// second) on an OS crash or power cut and nothing when newt crashes;
-    /// redb and sled keep the newest commits in newt's own memory until their
-    /// next flush, half a second at most, so they lose those on any crash of
-    /// newt too. A clean shutdown loses nothing.
+    /// second) on an OS crash or power cut and nothing when newt alone
+    /// crashes; redb and sled keep the newest commits in newt's own memory
+    /// until their next flush, half a second at most, so they lose those on
+    /// any crash of newt too. A clean shutdown loses nothing, and neither
+    /// does any crash lose what a turn waits on before a durable or outward
+    /// call: the runner flushes the store first.
     Relaxed,
 }
 
@@ -167,7 +169,11 @@ pub trait Storage: std::fmt::Debug + Send + Sync + 'static {
         Connections::default()
     }
 
-    /// Puts every commit made so far on disk, for a clean shutdown.
+    /// Makes every commit so far survive newt's process ending, however it
+    /// ends: a store that can go down with newt (embedded Postgres, redb,
+    /// sled) puts them on disk; a Postgres server of its own already has
+    /// them. The runner calls it before it confirms a journal entry a turn
+    /// waits on, and at shutdown.
     fn flush(&self) -> Owned<()> {
         Box::pin(async { Ok(()) })
     }
