@@ -23,6 +23,7 @@ mod feed;
 mod group;
 mod keys;
 mod lifecycle;
+pub mod memory;
 pub mod profile;
 #[cfg(feature = "redb")]
 pub mod redb;
@@ -92,6 +93,62 @@ pub trait Write: Read {
     fn put(&mut self, key: &[u8], value: &[u8]) -> Result<(), StoreError>;
 
     fn delete(&mut self, key: &[u8]) -> Result<(), StoreError>;
+}
+
+/// The writes of a batch that collects them in memory and applies them at
+/// commit, read over what is committed (`None` deletes the key).
+#[derive(Debug, Default)]
+pub(crate) struct Changes(std::collections::BTreeMap<Vec<u8>, Option<Vec<u8>>>);
+
+impl Changes {
+    pub(crate) fn put(&mut self, key: &[u8], value: &[u8]) {
+        self.0.insert(key.to_vec(), Some(value.to_vec()));
+    }
+
+    pub(crate) fn delete(&mut self, key: &[u8]) {
+        self.0.insert(key.to_vec(), None);
+    }
+
+    pub(crate) fn get(
+        &self,
+        key: &[u8],
+        committed: &dyn Read,
+    ) -> Result<Option<Vec<u8>>, StoreError> {
+        match self.0.get(key) {
+            Some(change) => Ok(change.clone()),
+            None => committed.get(key),
+        }
+    }
+
+    /// [`Read::range`] with these changes over `committed`, which is read
+    /// for as many more keys as could have been deleted here.
+    pub(crate) fn range(
+        &self,
+        committed: &dyn Read,
+        prefix: &[u8],
+        start: &[u8],
+        limit: usize,
+    ) -> Result<Entries, StoreError> {
+        let changed = self
+            .0
+            .range(start.to_vec()..)
+            .take_while(|(key, _)| key.starts_with(prefix));
+        let mut merged: std::collections::BTreeMap<Vec<u8>, Vec<u8>> = committed
+            .range(prefix, start, limit.saturating_add(changed.clone().count()))?
+            .into_iter()
+            .collect();
+        for (key, change) in changed {
+            match change {
+                Some(value) => merged.insert(key.clone(), value.clone()),
+                None => merged.remove(key),
+            };
+        }
+        Ok(merged.into_iter().take(limit).collect())
+    }
+
+    pub(crate) fn into_inner(self) -> std::collections::BTreeMap<Vec<u8>, Option<Vec<u8>>> {
+        self.0
+    }
 }
 
 /// The key-value store under a [`KvStore`]. Write transactions run one at a

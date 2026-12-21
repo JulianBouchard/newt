@@ -4,11 +4,10 @@
 //! takes a lock that reads take too, so a read of several keys never sees a
 //! batch half-applied.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use super::{Batch, Engine, Entries, Entry, Read, Write};
+use super::{Batch, Changes, Engine, Entries, Entry, Read, Write};
 use crate::store::StoreError;
 
 #[derive(Debug)]
@@ -85,54 +84,32 @@ impl Read for Snapshot<'_> {
     }
 }
 
-/// A write batch in progress: the tree as it was, and the changes made so
-/// far (`None` deletes the key).
+/// A write batch in progress: the tree, and its changes over it.
 struct Transaction {
     tree: ::sled::Db,
     lock: Arc<Mutex<()>>,
-    changes: BTreeMap<Vec<u8>, Option<Vec<u8>>>,
+    changes: Changes,
 }
 
 impl Read for Transaction {
     fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, StoreError> {
-        match self.changes.get(key) {
-            Some(change) => Ok(change.clone()),
-            None => Snapshot(&self.tree).get(key),
-        }
+        self.changes.get(key, &Snapshot(&self.tree))
     }
 
     fn range(&self, prefix: &[u8], start: &[u8], limit: usize) -> Result<Entries, StoreError> {
-        let changed = self
-            .changes
-            .range(start.to_vec()..)
-            .take_while(|(key, _)| key.starts_with(prefix));
-        let changed_count = changed.clone().count();
-        let mut merged: BTreeMap<Vec<u8>, Vec<u8>> = range(
-            &self.tree,
-            prefix,
-            start,
-            limit.saturating_add(changed_count),
-        )?
-        .into_iter()
-        .collect();
-        for (key, change) in changed {
-            match change {
-                Some(value) => merged.insert(key.clone(), value.clone()),
-                None => merged.remove(key),
-            };
-        }
-        Ok(merged.into_iter().take(limit).collect())
+        self.changes
+            .range(&Snapshot(&self.tree), prefix, start, limit)
     }
 }
 
 impl Write for Transaction {
     fn put(&mut self, key: &[u8], value: &[u8]) -> Result<(), StoreError> {
-        self.changes.insert(key.to_vec(), Some(value.to_vec()));
+        self.changes.put(key, value);
         Ok(())
     }
 
     fn delete(&mut self, key: &[u8]) -> Result<(), StoreError> {
-        self.changes.insert(key.to_vec(), None);
+        self.changes.delete(key);
         Ok(())
     }
 }
@@ -140,7 +117,7 @@ impl Write for Transaction {
 impl Batch for Transaction {
     fn commit(self: Box<Self>, durable: bool) -> Result<(), StoreError> {
         let mut batch = ::sled::Batch::default();
-        for (key, change) in self.changes {
+        for (key, change) in self.changes.into_inner() {
             match change {
                 Some(value) => batch.insert(key, value),
                 None => batch.remove(key),
@@ -179,7 +156,7 @@ impl Engine for Sled {
         Ok(Box::new(Transaction {
             tree: self.tree.clone(),
             lock: Arc::clone(&self.lock),
-            changes: BTreeMap::new(),
+            changes: Changes::default(),
         }))
     }
 }

@@ -1,5 +1,8 @@
-//! A model whose calls a test can hold and release, for tests that need
-//! turns to stay running.
+//! What tests of newt and of its mods use: a model whose calls a test can
+//! hold and release, for tests that need turns to stay running, and the
+//! [`storage`] contract every store must pass.
+
+pub mod storage;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

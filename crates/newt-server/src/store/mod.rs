@@ -9,7 +9,6 @@ pub mod database;
 mod events;
 pub mod fork;
 pub mod journal;
-#[cfg(any(feature = "redb", feature = "sled"))]
 pub mod kv;
 pub mod postgres;
 pub mod retention;

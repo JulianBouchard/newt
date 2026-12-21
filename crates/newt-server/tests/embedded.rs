@@ -12,6 +12,7 @@ async fn newt_runs_its_own_postgres_and_finds_its_data_after_a_crash() {
         embedded: Some(dir.path().join("pg")),
         redb: None,
         sled: None,
+        module: None,
         durability: None,
         max_connections: 2,
     };

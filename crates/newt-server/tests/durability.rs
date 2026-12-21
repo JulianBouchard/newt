@@ -13,6 +13,7 @@ fn config(durability: Option<Durability>) -> Database {
         embedded: None,
         redb: None,
         sled: None,
+        module: None,
         durability,
         max_connections: 2,
     }
@@ -115,6 +116,7 @@ mod embedded {
             embedded: None,
             redb: (engine == "redb").then(|| path.join("newt.redb")),
             sled: (engine == "sled").then(|| path.join("newt.sled")),
+            module: None,
             durability: None,
             max_connections: 1,
         }
