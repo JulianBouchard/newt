@@ -115,10 +115,17 @@ pub(super) async fn list(
     owner: Owner,
 ) -> Result<Listed, String> {
     let stale = Arc::new(AtomicBool::new(false));
-    let mut tools = client
-        .list_all_tools()
-        .await
-        .map_err(|error| format!("MCP server `{}`: listing tools: {error}", server.name))?;
+    let offers_tools = client
+        .peer_info()
+        .is_some_and(|info| info.capabilities.tools.is_some());
+    let mut tools = if offers_tools {
+        client
+            .list_all_tools()
+            .await
+            .map_err(|error| format!("MCP server `{}`: listing tools: {error}", server.name))?
+    } else {
+        Vec::new()
+    };
     tools.sort_by(|left, right| left.name.cmp(&right.name));
     let tools = tools
         .into_iter()

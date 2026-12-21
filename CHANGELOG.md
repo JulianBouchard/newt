@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Fixed
+
+- **An MCP server without tools no longer fails to connect.** newt listed every server's tools, and a server that serves only pages or skills answers that with "method not found", so newt left it out of the turn. newt now lists tools only from a server that says it has them.
+
 ## [2.7.2] - 2026-12-21
 
 A crash no longer runs tool calls twice. Configs, the event API and the database, redb and sled files included, are unchanged.
