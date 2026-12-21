@@ -8,6 +8,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 newt with many sessions running at once: less memory on every store, and redb and sled no longer hold a thread per waiting write. At 1,000 sessions at real speed, newt's container peaked at 353 to 484 MiB. Configs, the event API and the database, redb and sled files included, are unchanged.
 
+### Security
+
+- **`serde_json` 1.0.157** for [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650) (parsing a `Value` from untrusted input can overflow the stack), [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649) and [RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659). newt parses request bodies, model output and MCP responses into `Value`, so 2.7.0 and earlier are exposed to the first; newt never uses `RawValue`. `serde` and `pin-project-lite` move off yanked releases.
+
 ### Fixed
 
 - **Less memory with many sessions running.** 1,000 sessions with turns back to back peaked at 952 MiB on `embedded` and 1,544 MiB on redb; now 660 MiB and 836 MiB. A watched session's newest live frames are kept as the JSON text its feeds send, not as parsed JSON (about 230 MiB at 1,000 watched sessions). redb's page cache is 64 MiB instead of its default 1 GiB, which grew with the file.
