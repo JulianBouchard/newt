@@ -1,0 +1,26 @@
+# newt with mods built in. MODS takes what `newt build` takes: each mod as
+# NAME=git:URL#TAG or NAME=path:DIR. Build it from a release,
+# with no checkout:
+#   docker build -f Dockerfile.mods -t my-newt \
+#     --build-arg MODS="newt-mod-clock=git:https://github.com/you/newt-mod-clock#v0.1.0" \
+#     https://github.com/JulianBouchard/newt.git#v2.8.0
+# FEATURES adds newt's own, such as "redb,sled".
+FROM rust:1-bookworm AS build
+ARG MODS
+ARG FEATURES=
+WORKDIR /src
+COPY . .
+ENV CARGO_TARGET_DIR=/src/target
+RUN test -n "$MODS" || { echo "pass --build-arg MODS=..." >&2; exit 1; }
+RUN cargo install --locked --path crates/newt --root /tools \
+    && /tools/bin/newt build --newt path:/src/crates/newt --features "$FEATURES" --out /tools/newt-with-mods $MODS
+
+FROM debian:bookworm-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /tools/newt-with-mods /usr/local/bin/newt
+COPY --from=build /tools/bin/newt-report /tools/bin/newt-replay /usr/local/bin/
+ENV NEWT_CONFIG=/etc/newt/server.toml
+EXPOSE 7878
+CMD ["newt"]
