@@ -4,6 +4,8 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-21
+
 Mods: Rust crates that add capabilities, stores, model providers, history and failure policies, observers and trace hooks to newt without forking it, and `newt build` to make a newt with them. The stock `newt` has no mods and runs as before; configs, the event API and the database are unchanged.
 
 ### Added

@@ -1336,7 +1336,7 @@ dependencies = [
 
 [[package]]
 name = "newt"
-version = "2.7.2"
+version = "2.8.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1361,7 +1361,7 @@ dependencies = [
 
 [[package]]
 name = "newt-capabilities"
-version = "2.7.2"
+version = "2.8.0"
 dependencies = [
  "futures-util",
  "globset",
@@ -1378,7 +1378,7 @@ dependencies = [
 
 [[package]]
 name = "newt-core"
-version = "2.7.2"
+version = "2.8.0"
 dependencies = [
  "futures-util",
  "newt-capabilities",
@@ -1394,7 +1394,7 @@ dependencies = [
 
 [[package]]
 name = "newt-demo"
-version = "2.7.2"
+version = "2.8.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1414,7 +1414,7 @@ dependencies = [
 
 [[package]]
 name = "newt-loadtest"
-version = "2.7.2"
+version = "2.8.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1436,7 +1436,7 @@ dependencies = [
 
 [[package]]
 name = "newt-mcp"
-version = "2.7.2"
+version = "2.8.0"
 dependencies = [
  "axum",
  "futures-util",
@@ -1482,7 +1482,7 @@ dependencies = [
 
 [[package]]
 name = "newt-otlp"
-version = "2.7.2"
+version = "2.8.0"
 dependencies = [
  "axum",
  "newt-capabilities",
@@ -1500,7 +1500,7 @@ dependencies = [
 
 [[package]]
 name = "newt-providers"
-version = "2.7.2"
+version = "2.8.0"
 dependencies = [
  "axum",
  "futures-util",
@@ -1518,7 +1518,7 @@ dependencies = [
 
 [[package]]
 name = "newt-server"
-version = "2.7.2"
+version = "2.8.0"
 dependencies = [
  "anyhow",
  "axum",
