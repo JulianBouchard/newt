@@ -29,6 +29,19 @@ pub struct FailedTurn<'a> {
     pub attempts: i32,
 }
 
+impl<'a> FailedTurn<'a> {
+    /// A failed turn, as the runner hands one to a policy; for a policy's
+    /// own tests.
+    pub fn new(agent: &'a str, session: &'a str, error: &'a TurnError, attempts: i32) -> Self {
+        Self {
+            agent,
+            session,
+            error,
+            attempts,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AfterFailure {
     /// Release the lease with backoff; the turn runs again.

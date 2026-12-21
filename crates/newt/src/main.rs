@@ -97,16 +97,16 @@ async fn main() -> anyhow::Result<()> {
             retention: config.retention.retention(),
             ..RunnerConfig::default()
         })
-        .failures(GiveUpAfter {
+        .failures(Arc::new(GiveUpAfter {
             attempts: config.runner.give_up_after,
-        })
+        }))
         .live(live_topics.clone())
         .live_stream(access.live_stream.clone());
     if let Some((log, _)) = &jsonl {
-        runner = runner.observe(log.clone());
+        runner = runner.observe(Arc::new(log.clone()));
     }
     if let Some((traces, _)) = &otlp {
-        runner = runner.observe(TurnEvents(traces.clone()));
+        runner = runner.observe(Arc::new(TurnEvents(traces.clone())));
     }
     let runner = runner.build();
     let loops = runner.spawn_loops();

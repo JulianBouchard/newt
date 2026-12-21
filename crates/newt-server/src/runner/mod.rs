@@ -4,7 +4,7 @@
 
 pub mod cache_keys;
 pub(crate) mod cancel;
-pub(crate) mod capabilities;
+pub mod capabilities;
 mod compaction;
 pub mod failures;
 pub mod journal;
@@ -29,6 +29,7 @@ use crate::observe::events::{Observer, Observers, ServerEventKind};
 use crate::observe::metrics::Metrics;
 use crate::runner::cache_keys::{Buckets, CacheKeys};
 use crate::runner::cancel::RunningTurns;
+use crate::runner::capabilities::CapabilitySource;
 use crate::runner::failures::{FailurePolicy, GiveUpAfter};
 use crate::store::Store;
 use crate::store::retention::Retention;
@@ -141,12 +142,14 @@ impl<B, M> Inner<B, M> {
 }
 
 /// What a runner tells and asks as it works: the observers told every
-/// event, what of a turn becomes history, and what happens to a failed turn.
+/// event, what of a turn becomes history, what happens to a failed turn,
+/// and what every turn can do besides its built-in capabilities.
 #[derive(Clone)]
 pub(crate) struct Hooks {
     pub(crate) observers: Observers,
     pub(crate) history: Arc<dyn HistoryPolicy>,
     pub(crate) failures: Arc<dyn FailurePolicy>,
+    pub(crate) capabilities: Vec<Arc<dyn CapabilitySource>>,
 }
 
 /// The sessions running on this instance and the slots their turns take:
@@ -208,23 +211,30 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
 
     /// Adds an observer, told every turn and server event.
     #[must_use]
-    pub fn observe(mut self, observer: impl Observer + 'static) -> Self {
-        self.hooks.observers.push(Arc::new(observer));
+    pub fn observe(mut self, observer: Arc<dyn Observer>) -> Self {
+        self.hooks.observers.push(observer);
         self
     }
 
     /// What of each turn becomes history; [`Retained`] unless set.
     #[must_use]
-    pub fn history(mut self, policy: impl HistoryPolicy + 'static) -> Self {
-        self.hooks.history = Arc::new(policy);
+    pub fn history(mut self, policy: Arc<dyn HistoryPolicy>) -> Self {
+        self.hooks.history = policy;
         self
     }
 
     /// Whether a failed turn runs again or is dead-lettered;
     /// [`GiveUpAfter`] five attempts unless set.
     #[must_use]
-    pub fn failures(mut self, policy: impl FailurePolicy + 'static) -> Self {
-        self.hooks.failures = Arc::new(policy);
+    pub fn failures(mut self, policy: Arc<dyn FailurePolicy>) -> Self {
+        self.hooks.failures = policy;
+        self
+    }
+
+    /// Adds a capability to every turn, after the built-in ones.
+    #[must_use]
+    pub fn capability(mut self, source: Arc<dyn CapabilitySource>) -> Self {
+        self.hooks.capabilities.push(source);
         self
     }
 
@@ -294,6 +304,7 @@ impl<B: Backend, M: Model + 'static> Runner<B, M> {
                 observers: Observers::default(),
                 history: Arc::new(Retained),
                 failures: Arc::new(GiveUpAfter::default()),
+                capabilities: Vec::new(),
             },
             notifications: Topics::default(),
             live_stream: HashSet::new(),

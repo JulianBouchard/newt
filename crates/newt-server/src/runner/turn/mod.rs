@@ -188,7 +188,14 @@ async fn run_one_turn<B: Backend, M: Model>(
         None => &*inner.hooks.history,
     };
     inner.metrics.count(Counter::TurnsStarted);
-    let capabilities = prepared.capabilities();
+    let capabilities = prepared.capabilities(
+        &inner.hooks.capabilities,
+        crate::runner::capabilities::TurnScope {
+            agent: &lease.agent,
+            key: &lease.key,
+            turn_id: &plan.turn_id,
+        },
+    );
     let result = run_turn(
         &TurnDeps {
             model: &inner.model,

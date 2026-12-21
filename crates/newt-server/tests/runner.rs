@@ -134,7 +134,7 @@ fn slow_runner(
         },
     )
     .config(fast())
-    .failures(GiveUpAfter { attempts: 3 })
+    .failures(Arc::new(GiveUpAfter { attempts: 3 }))
     .live(notifications)
     .build()
 }
@@ -781,8 +781,8 @@ async fn every_observer_sees_a_turns_events_and_its_commit(pool: PgPool) {
         },
     )
     .config(fast())
-    .observe(Arc::clone(&first))
-    .observe(Arc::clone(&second))
+    .observe(Arc::<Recorder>::clone(&first))
+    .observe(Arc::<Recorder>::clone(&second))
     .build();
     runner.wake("assistant", "t9");
     wait_for(&store, "t9", |s| {
@@ -841,7 +841,7 @@ async fn a_failure_policy_decides_when_a_turn_is_dead_lettered(pool: PgPool) {
         },
     )
     .config(fast())
-    .failures(GiveUpAtOnce)
+    .failures(Arc::new(GiveUpAtOnce))
     .build();
     runner.wake("assistant", "t10");
     wait_for(&store, "t10", |s| {
