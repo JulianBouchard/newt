@@ -13,7 +13,7 @@ workspace = true
 [dependencies]
 anyhow = "1.0.104"
 axum = "0.8.9"
-rmcp = { version = "3.9.0", default-features = false, features = ["server", "transport-streamable-http-server", "transport-io"] }
+rmcp = { version = "3.16.0", default-features = false, features = ["server", "transport-streamable-http-server", "transport-io"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 time = { version = "0.3.55", features = ["formatting"] }
