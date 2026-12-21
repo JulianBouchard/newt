@@ -4,6 +4,15 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [2.7.2] - 2026-12-21
+
+A crash no longer runs tool calls twice. Configs, the event API and the database, redb and sled files included, are unchanged.
+
+### Fixed
+
+- **A crash mid-turn could run durable tool calls again under new ids on `embedded`, redb and sled.** Before a durable call runs, newt waits for the model response that asked for it to be in the turn's journal, so that after a crash it resumes from that response and reruns the call with the same idempotency key. That wait only made sure the store had the response, not that the response survived newt: right for a Postgres server of its own, but redb and sled keep it in newt's memory until their next flush, and `embedded` Postgres in its WAL buffers, so a crash that took the store down with newt lost it. newt then asked the model again and ran every write of the step again under new ids, so each took effect twice; outward calls did the same under `relaxed`. A `kill -9` of the container during a tool call did this in 22 of 24 runs across the three stores, `full` included; Postgres through `url_env` was clean. newt now flushes the store before such a call runs and before an outward call is sent, in every durability setting: redb and sled flush, `embedded` Postgres flushes its WAL, and the calls of many sessions share one flush. Every MCP tool is durable unless it says otherwise, so this covered most tool calls.
+  - **Library users:** `Storage::flush` now means "every commit so far survives newt's process ending", and the runner calls it before it confirms a journal entry a turn waits on. `PgStore::embedded()` marks a store whose Postgres can go down with newt; `store::database::open` sets it for `embedded`.
+
 ## [2.7.1] - 2026-12-10
 
 newt with many sessions running at once: less memory on every store, and redb and sled no longer hold a thread per waiting write. At 1,000 sessions at real speed, newt's container peaked at 353 to 484 MiB. Configs, the event API and the database, redb and sled files included, are unchanged.
