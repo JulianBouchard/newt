@@ -22,8 +22,9 @@ pub struct StepResult<'a> {
 /// `ephemeral` or `durable`; sends belong to MCP servers. Its calls never
 /// count as a turn's effects.
 pub trait Capability: Send + Sync {
-    /// The tools it offers. When the agent's `builtin_tools` leaves none of
-    /// them, the capability takes no part in the turn.
+    /// The tools it offers. When it offers some and the agent's
+    /// `builtin_tools` leaves none of them, the capability takes no part in
+    /// the turn; one with no tools, only text, always takes part.
     fn tools(&self) -> Vec<ToolDef>;
 
     /// Text added to the end of the system prompt. It is part of the

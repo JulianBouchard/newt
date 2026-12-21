@@ -7,6 +7,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 ### Fixed
 
 - **An MCP server without tools no longer fails to connect.** newt listed every server's tools, and a server that serves only pages or skills answers that with "method not found", so newt left it out of the turn. newt now lists tools only from a server that says it has them.
+- **A capability with no tools takes part in the turn.** One that only adds text to the system prompt or an opening was dropped as if the agent's `builtin_tools` had turned it off.
 - **Building newt as a library with fresh dependencies works again.** rmcp 3.15 moved what newt uses to check skill digests behind a feature, so a crate depending on newt without newt's `Cargo.lock` did not compile. newt now asks for rmcp 3.16 with that feature. Release binaries and the image were built `--locked` and never had the problem.
 
 ## [2.7.2] - 2026-12-21

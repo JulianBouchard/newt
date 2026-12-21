@@ -74,8 +74,8 @@ pub(super) struct ToolTable<'a> {
 }
 
 /// The turn's tools: its own, then the capabilities' that the agent's
-/// `builtin_tools` keeps, then the servers'. A capability with no tool left
-/// takes no part in the turn.
+/// `builtin_tools` keeps, then the servers'. A capability whose tools were
+/// all left out takes no part in the turn; one with no tools takes part.
 pub(super) fn tool_table<'a>(
     external_tools: &[ToolDef],
     capabilities: &[&'a dyn Capability],
@@ -87,12 +87,13 @@ pub(super) fn tool_table<'a>(
     let mut owners = HashMap::new();
     let mut capability_tools = Vec::new();
     for &capability in capabilities {
-        let kept: Vec<ToolDef> = capability
-            .tools()
+        let tools = capability.tools();
+        let has_tools = !tools.is_empty();
+        let kept: Vec<ToolDef> = tools
             .into_iter()
             .filter(|tool| builtin.offers(&tool.spec.name))
             .collect();
-        if kept.is_empty() {
+        if has_tools && kept.is_empty() {
             continue;
         }
         for tool in &kept {

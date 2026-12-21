@@ -154,7 +154,7 @@ fn lookup() -> ToolDef {
 
 async fn run(
     script: Vec<Vec<Part>>,
-    tally: &Tally,
+    capability: &dyn Capability,
     builtin_tools: BuiltinTools,
     replay: Vec<JournalEntry>,
 ) -> (Result<TurnOutcome, TurnFailure>, Scripted, Lookups) {
@@ -182,7 +182,7 @@ async fn run(
             history: &[],
             context: Some("It is Monday.".into()),
             events: vec![Message::user_text("Count this.")],
-            capabilities: &[tally],
+            capabilities: &[capability],
             replay,
         },
         &TurnSettings {
@@ -259,6 +259,40 @@ async fn a_capability_brings_its_tools_prompt_text_opening_and_hooks() {
             .iter()
             .any(|message| message.tool_calls().any(|call| call.name == "tally")),
         "a durable capability call is kept in history"
+    );
+}
+
+#[tokio::test]
+async fn a_capability_with_no_tools_brings_its_prompt_text_and_opening() {
+    struct Dated;
+    impl Capability for Dated {
+        fn tools(&self) -> Vec<ToolDef> {
+            Vec::new()
+        }
+        fn system(&self) -> Option<String> {
+            Some("<date>Dates are UTC.</date>".into())
+        }
+        fn opening(&self) -> BoxFuture<'_, Option<String>> {
+            Box::pin(std::future::ready(Some("Today is 2026-12-21.".into())))
+        }
+        fn call<'a>(&'a self, _call: &'a ToolCall) -> BoxFuture<'a, ToolOutput> {
+            Box::pin(std::future::ready(ToolOutput::error("no tools here")))
+        }
+    }
+    let (outcome, model, _host) = run(
+        vec![vec![Part::text("Noted.")]],
+        &Dated,
+        BuiltinTools::ALL,
+        Vec::new(),
+    )
+    .await;
+    outcome.unwrap();
+    let requests = model.requests.lock().unwrap();
+    let (system, _tools, scratch) = &requests[0];
+    assert_eq!(system, "Be useful.\n\n<date>Dates are UTC.</date>");
+    assert_eq!(
+        text_of(&scratch[0]),
+        "Today is 2026-12-21.\n\nIt is Monday."
     );
 }
 
