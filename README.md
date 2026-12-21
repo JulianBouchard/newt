@@ -27,6 +27,7 @@ The [Quickstart](https://newt.julianbouchard.com/quickstart/) explains what just
 - [What is newt](https://newt.julianbouchard.com/overview/) and [why it exists](https://newt.julianbouchard.com/motivation/)
 - [Build your agent](https://newt.julianbouchard.com/agent-core/): your agent is an MCP server
 - [How newt works](https://newt.julianbouchard.com/design/): why it works the way it does
+- [Mods](https://newt.julianbouchard.com/mods/): build newt with the parts you need, or [write one](https://newt.julianbouchard.com/write-a-mod/)
 - [What's stable](https://newt.julianbouchard.com/stability/): and what's still experimental
 - Reference: [protocol](docs/protocol.md), [configuration](docs/config.md), [benchmark](docs/benchmark.md)
 - [Contributing](CONTRIBUTING.md) and [security](SECURITY.md)

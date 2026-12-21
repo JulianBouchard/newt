@@ -1,0 +1,64 @@
+---
+import { Badge, Code } from "@astrojs/starlight/components";
+import { SLOT_LABELS } from "../data/slots";
+import { showcaseMods } from "./mod-showcase";
+
+interface Props {
+  builtin: boolean;
+}
+
+const mods = await showcaseMods(Astro.props.builtin);
+---
+
+<div class="mods">
+  {
+    mods.map(({ id, data }) => (
+      <section class="mod" id={`mod-${id}`}>
+        <header>
+          <a href={data.source}>
+            <strong>{id}</strong>
+          </a>
+          <span class="badges">
+            {data.slots.map((slot) => (
+              <Badge text={SLOT_LABELS[slot]} variant="note" />
+            ))}
+            {data.contract.map((contract) => (
+              <Badge text={`${contract} contract ✓`} variant="success" />
+            ))}
+            {data.by === "newt" && !data.builtin && <Badge text="first-party" variant="tip" />}
+          </span>
+        </header>
+        <p>{data.summary}</p>
+        {data.build && <Code code={`newt build ${data.build}`} lang="sh" />}
+        {data.config && <Code code={data.config.trim()} lang="toml" title="server.toml" />}
+      </section>
+    ))
+  }
+</div>
+
+<style>
+  .mods {
+    display: grid;
+    gap: 1.25rem;
+  }
+  .mod {
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.5rem;
+    padding: 1rem;
+    min-width: 0;
+  }
+  .mod header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .badges {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+  .mod p {
+    margin-top: 0.5rem;
+  }
+</style>

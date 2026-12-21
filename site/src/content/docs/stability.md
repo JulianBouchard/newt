@@ -10,7 +10,7 @@ newt follows semantic versioning. From 2.1 on, nothing below changes within 2.x 
 | | |
 |---|---|
 | Stable | The turn loop and what history keeps, messages joining a running turn, the crash-safe journal, several instances on one Postgres, the event API and live feed, deleting sessions and pruning old rows, the agent core and the `newt` MCP extension, extra servers, stdio, approvals through MCP `input_required`, MCP tasks, compaction, prompt cache keys, OTLP tracing, the built-in Postgres |
-| Experimental | Skills over MCP (SEP-2640, a draft spec), replay and fork, the `openai-chat` provider, the per-turn token budget, recitation, the redb and sled stores |
+| Experimental | Skills over MCP (SEP-2640, a draft spec), replay and fork, the `openai-chat` provider, the per-turn token budget, recitation, the redb and sled stores, mods and `newt build` |
 
 Experimental features work and are tested, including end to end against `newt-demo`. But the specs they follow, or how you configure them, might still change.
 
@@ -28,5 +28,5 @@ A minor release can add optional fields, endpoints, live feed events and config 
 ## What can still change
 
 - Experimental features. A minor release can change them, and the changelog will say so.
-- The Rust crates and their APIs, since they aren't published.
+- The Rust crates and their APIs, since they aren't published. That includes `newt::mods`, which a mod builds against: a mod names the newt release it was built for.
 - The JSONL event file and the OTLP span attributes.

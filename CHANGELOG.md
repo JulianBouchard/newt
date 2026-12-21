@@ -13,6 +13,7 @@ Mods: Rust crates that add capabilities, stores, model providers, history and fa
 - **`newt build`** makes a newt with mods: `newt build newt-mod-clock=git:https://github.com/JulianBouchard/newt#v2.8.0`. Each mod comes from a git tag or commit, or a local path while you write it. It writes a Cargo project whose `main` is newt with each mod, starts it from newt's own `Cargo.lock` so newt's dependencies are the ones it was released with, builds it with cargo and copies the binary out. Every mod builds against the newt chosen with `--newt`, whichever release its own `Cargo.toml` names. `Dockerfile.mods` does the same in a container straight from a release.
 - **Two first-party mods** in `mods/`: `clock` opens every turn with the date and time and adds a `clock_now` tool; `dead-letter-webhook` posts each dead-lettered turn to a webhook.
 - **A mod template** for `cargo generate` in `templates/mod`, and the storage contract as a macro, `storage_contract!`, so a store in a mod runs the same scenarios newt's own stores do.
+- **Docs: Mods, Write a mod and a showcase** of mods to build in, with newt's own parts listed in the slots a mod fills.
 
 ### Fixed
 

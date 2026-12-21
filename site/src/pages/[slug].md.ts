@@ -1,5 +1,6 @@
 import type { APIRoute, GetStaticPaths } from "astro";
 import { type CollectionEntry, getCollection } from "astro:content";
+import { showcaseMarkdown } from "../components/mod-showcase";
 import * as descriptions from "../components/sketch-descriptions";
 
 const SKETCHES: Record<string, string> = {
@@ -20,9 +21,10 @@ export const getStaticPaths = (async () => {
   return docs.map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
 }) satisfies GetStaticPaths;
 
-function mdxToMarkdown(body: string) {
+function mdxToMarkdown(body: string, showcases: Record<string, string>) {
   return body
     .replace(/^import .+$/gm, "")
+    .replace(/^<ModShowcase builtin=\{(true|false)\} \/>$/gm, (_, builtin: string) => showcases[builtin])
     .replace(/^<(\w+) \/>$/gm, (_, name: string) => {
       const description = SKETCHES[name];
       if (!description) throw new Error(`[slug].md: no text version for <${name} />`);
@@ -42,11 +44,14 @@ function absolutizeLinks(markdown: string, pageUrl: URL) {
   return markdown.replace(/\]\(([^)\s]+)\)/g, (_, target: string) => `](${new URL(target, pageUrl).href})`);
 }
 
-export const GET: APIRoute<{ entry: CollectionEntry<"docs"> }> = ({ props: { entry }, site }) => {
+export const GET: APIRoute<{ entry: CollectionEntry<"docs"> }> = async ({ props: { entry }, site }) => {
   const base = import.meta.env.BASE_URL.replace(/\/$/, "");
   const pageUrl = new URL(entry.id === "index" ? `${base}/` : `${base}/${entry.id}/`, site);
   const title = entry.data.hero?.title ?? entry.data.title;
-  const source = entry.filePath?.endsWith(".mdx") ? mdxToMarkdown(entry.body ?? "") : (entry.body ?? "");
+  const showcases = entry.body?.includes("<ModShowcase")
+    ? { true: await showcaseMarkdown(true), false: await showcaseMarkdown(false) }
+    : {};
+  const source = entry.filePath?.endsWith(".mdx") ? mdxToMarkdown(entry.body ?? "", showcases) : (entry.body ?? "");
   const body = source.replace(/^<p class="newt-release-date"><time[^>]*>(.+)<\/time><\/p>$/gm, "Released $1.");
   const header = [`# ${title}`, entry.data.description && `> ${entry.data.description}`, `Source: ${pageUrl.href}`, entry.data.sourceFile && `Synced from \`${entry.data.sourceFile}\` in the newt repository.`]
     .filter(Boolean)
