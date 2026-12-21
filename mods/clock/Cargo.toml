@@ -1,0 +1,21 @@
+[package]
+name = "newt-mod-clock"
+version = "0.1.0"
+description = "A newt mod: every turn opens with the date and time, and a clock_now tool reads it again"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1.0.104"
+newt = { path = "../../crates/newt", default-features = false }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+time = { version = "0.3.55", features = ["formatting", "parsing", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros"] }

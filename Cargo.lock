@@ -1456,6 +1456,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "newt-mod-clock"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "newt",
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+]
+
+[[package]]
+name = "newt-mod-dead-letter-webhook"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "newt",
+ "reqwest",
+ "serde",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "newt-otlp"
 version = "2.7.2"
 dependencies = [
