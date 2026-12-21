@@ -1,7 +1,8 @@
 mod types;
 
 pub use types::{
-    Agent, Database, Events, Listen, ModelChain, Protocol, RetentionDays, Route, Runner, Tracing,
+    Agent, Database, Events, Listen, ModelChain, Protocol, RetentionDays, Route, RouteProtocol,
+    Runner, Tracing,
 };
 
 use anyhow::{Context, bail};
@@ -29,6 +30,9 @@ pub struct ServerConfig {
     pub agents: BTreeMap<String, Agent>,
     #[serde(default)]
     pub tracing: Option<Tracing>,
+    /// Each built-in mod's settings, by mod name: `[mods.<name>]`.
+    #[serde(default)]
+    pub mods: BTreeMap<String, toml::Table>,
 }
 
 impl ServerConfig {
@@ -50,7 +54,11 @@ impl ServerConfig {
         if config.runner.max_sessions == 0 {
             bail!("runner max_sessions must be at least 1");
         }
-        if config.runner.give_up_after < 1 {
+        if config
+            .runner
+            .give_up_after
+            .is_some_and(|attempts| attempts < 1)
+        {
             bail!("runner give_up_after must be at least 1");
         }
         if config.runner.max_waiting() == 0 {
@@ -93,8 +101,17 @@ impl ServerConfig {
             if route.max_concurrent == 0 {
                 bail!("route `{name}` max_concurrent must be at least 1");
             }
-            if !route.replay_reasoning && route.protocol != Protocol::OpenaiResponses {
+            if !route.replay_reasoning
+                && route.protocol != RouteProtocol::Builtin(Protocol::OpenaiResponses)
+            {
                 bail!("route `{name}` replay_reasoning applies only to openai-responses routes");
+            }
+            if let RouteProtocol::Mod(module) = &route.protocol
+                && route.api_key_header.is_some()
+            {
+                bail!(
+                    "route `{name}` api_key_header applies only to built-in protocols; mod `{module}` decides how it sends the key"
+                );
             }
         }
         Ok(())
@@ -143,6 +160,13 @@ pub fn parse_headers(raw: &str) -> Result<Vec<(String, String)>, String> {
         .collect()
 }
 
+/// The `name=value` pairs in environment variable `variable`.
+pub fn env_headers(variable: &str) -> anyhow::Result<Vec<(String, String)>> {
+    let raw = std::env::var(variable)
+        .with_context(|| format!("environment variable {variable} is not set"))?;
+    parse_headers(&raw).map_err(|error| anyhow::anyhow!("{variable}: {error}"))
+}
+
 fn is_http_url(value: &str) -> bool {
     value.starts_with("http://") || value.starts_with("https://")
 }
@@ -180,7 +204,7 @@ mod tests {
         assert_eq!(config.models["default"].chain, vec!["openai", "anthropic"]);
         assert_eq!(
             config.routes["anthropic"].protocol,
-            Protocol::AnthropicMessages
+            RouteProtocol::Builtin(Protocol::AnthropicMessages)
         );
         assert!(config.agents.contains_key("assistant"));
     }
@@ -214,17 +238,40 @@ mod tests {
     }
 
     #[test]
-    fn give_up_after_defaults_to_five_and_must_be_at_least_one() {
+    fn give_up_after_is_optional_and_must_be_at_least_one() {
         let base = r#"
             server = { listen = "127.0.0.1:0" }
             database = { url_env = "X" }
         "#;
-        assert_eq!(ServerConfig::parse(base).unwrap().runner.give_up_after, 5);
+        assert_eq!(
+            ServerConfig::parse(base).unwrap().runner.give_up_after,
+            None
+        );
         let three = format!("{base}\nrunner = {{ give_up_after = 3 }}");
-        assert_eq!(ServerConfig::parse(&three).unwrap().runner.give_up_after, 3);
+        assert_eq!(
+            ServerConfig::parse(&three).unwrap().runner.give_up_after,
+            Some(3)
+        );
         let zero = format!("{base}\nrunner = {{ give_up_after = 0 }}");
         let error = ServerConfig::parse(&zero).unwrap_err().to_string();
         assert!(error.contains("give_up_after"), "{error}");
+    }
+
+    #[test]
+    fn a_route_on_a_mods_protocol_refuses_api_key_header() {
+        let raw = r#"
+            server = { listen = "127.0.0.1:0" }
+            database = { url_env = "X" }
+            [routes.local]
+            protocol = "my-provider"
+            model = "m"
+            base_url = "http://localhost:3456"
+            key_env = "K"
+            api_key_header = "api-key"
+            max_concurrent = 1
+        "#;
+        let error = ServerConfig::parse(raw).unwrap_err().to_string();
+        assert!(error.contains("api_key_header"), "{error}");
     }
 
     #[test]

@@ -1,7 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use anyhow::Context;
+use futures_util::future::BoxFuture;
 use newt_core::prompt::{Lane, ModelRequest};
 use newt_core::provider::{Model, ModelResponse, ProviderError, StreamEvent};
 use newt_providers::ProviderClient;
@@ -9,7 +10,62 @@ use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio_util::sync::CancellationToken;
 
-use crate::config::{Route as RouteConfig, ServerConfig, parse_headers};
+use crate::config::{Route as RouteConfig, RouteProtocol, ServerConfig, env_headers};
+use crate::mods::OpenProvider;
+
+/// A [`Model`] behind a pointer: what each route calls, a protocol newt
+/// speaks or a mod's provider.
+pub(crate) trait DynModel: Send + Sync {
+    fn stream_boxed<'a>(
+        &'a self,
+        request: &'a ModelRequest<'a>,
+        cancel: &'a CancellationToken,
+        on_event: &'a mut (dyn FnMut(StreamEvent) + Send),
+    ) -> BoxFuture<'a, Result<ModelResponse, ProviderError>>;
+}
+
+impl<M: Model> DynModel for M {
+    fn stream_boxed<'a>(
+        &'a self,
+        request: &'a ModelRequest<'a>,
+        cancel: &'a CancellationToken,
+        on_event: &'a mut (dyn FnMut(StreamEvent) + Send),
+    ) -> BoxFuture<'a, Result<ModelResponse, ProviderError>> {
+        Box::pin(Model::stream(self, request, cancel, on_event))
+    }
+}
+
+/// The route a mod's provider is built for, from its `[routes.<name>]`.
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct RouteSettings {
+    pub name: String,
+    pub model: String,
+    pub base_url: String,
+    /// The value of the route's `key_env`.
+    pub key: String,
+    /// The headers from the route's `headers_env`.
+    pub headers: Vec<(String, String)>,
+}
+
+impl std::fmt::Debug for RouteSettings {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RouteSettings")
+            .field("name", &self.name)
+            .field("model", &self.model)
+            .field("base_url", &self.base_url)
+            .field(
+                "headers",
+                &self
+                    .headers
+                    .iter()
+                    .map(|(name, _)| name)
+                    .collect::<Vec<_>>(),
+            )
+            .finish_non_exhaustive()
+    }
+}
 
 #[derive(Debug)]
 pub struct Admission {
@@ -58,11 +114,19 @@ impl Admission {
     }
 }
 
-#[derive(Debug)]
 struct Route {
-    client: ProviderClient,
+    client: Box<dyn DynModel>,
     model: String,
     admission: Admission,
+}
+
+impl std::fmt::Debug for Route {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Route")
+            .field("model", &self.model)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Default)]
@@ -70,12 +134,11 @@ pub struct Routes {
     aliases: HashMap<String, Vec<Arc<Route>>>,
 }
 
-fn route_headers(route: &RouteConfig, variable: &str, raw: &str) -> anyhow::Result<HeaderMap> {
-    let pairs = parse_headers(raw).map_err(|error| anyhow::anyhow!("{variable}: {error}"))?;
-    let key_header = route
-        .api_key_header
-        .as_deref()
-        .unwrap_or(route.protocol.key_header());
+fn route_headers(
+    pairs: Vec<(String, String)>,
+    key_header: &str,
+    variable: &str,
+) -> anyhow::Result<HeaderMap> {
     let mut headers = HeaderMap::new();
     for (name, value) in pairs {
         let header = HeaderName::from_bytes(name.as_bytes())
@@ -94,26 +157,49 @@ fn route_headers(route: &RouteConfig, variable: &str, raw: &str) -> anyhow::Resu
 }
 
 impl Routes {
+    /// The routes and model chains of `config`, every route on a built-in
+    /// protocol.
     pub fn from_config(config: &ServerConfig) -> anyhow::Result<Self> {
+        Self::with_providers(config, &BTreeMap::new())
+    }
+
+    /// The routes and model chains of `config`, a route whose `protocol`
+    /// names a mod on that mod's provider.
+    pub(crate) fn with_providers(
+        config: &ServerConfig,
+        providers: &BTreeMap<&'static str, OpenProvider>,
+    ) -> anyhow::Result<Self> {
         let mut routes = HashMap::new();
         for (name, route) in &config.routes {
             let key = std::env::var(&route.key_env)
                 .with_context(|| format!("environment variable {} is not set", route.key_env))?;
-            let mut client = ProviderClient::new(route.protocol, &route.base_url, key)?;
-            if let Some(header) = &route.api_key_header {
-                client = client.with_api_key_header(header);
-            }
-            if let Some(variable) = &route.headers_env {
-                let raw = std::env::var(variable)
-                    .with_context(|| format!("environment variable {variable} is not set"))?;
-                client = client.with_headers(
-                    route_headers(route, variable, &raw)
-                        .with_context(|| format!("route `{name}` headers_env"))?,
-                );
-            }
-            if !route.replay_reasoning {
-                client = client.without_reasoning_replay();
-            }
+            let headers = route
+                .headers_env
+                .as_deref()
+                .map(env_headers)
+                .transpose()
+                .with_context(|| format!("route `{name}` headers_env"))?
+                .unwrap_or_default();
+            let client: Box<dyn DynModel> = match &route.protocol {
+                RouteProtocol::Builtin(protocol) => {
+                    Box::new(builtin_client(name, route, *protocol, key, headers)?)
+                }
+                RouteProtocol::Mod(module) => {
+                    let open = providers.get(module.as_str()).with_context(|| {
+                        format!(
+                            "route `{name}`: protocol `{module}` is neither anthropic-messages, openai-responses nor openai-chat, nor a mod built into this newt that offers a provider"
+                        )
+                    })?;
+                    open(RouteSettings {
+                        name: name.clone(),
+                        model: route.model.clone(),
+                        base_url: route.base_url.clone(),
+                        key,
+                        headers,
+                    })
+                    .with_context(|| format!("route `{name}`: mod `{module}`"))?
+                }
+            };
             routes.insert(
                 name.clone(),
                 Arc::new(Route {
@@ -139,6 +225,33 @@ impl Routes {
     }
 }
 
+fn builtin_client(
+    name: &str,
+    route: &RouteConfig,
+    protocol: newt_providers::Protocol,
+    key: String,
+    headers: Vec<(String, String)>,
+) -> anyhow::Result<ProviderClient> {
+    let mut client = ProviderClient::new(protocol, &route.base_url, key)?;
+    let key_header = route
+        .api_key_header
+        .as_deref()
+        .unwrap_or(protocol.key_header());
+    if let Some(header) = &route.api_key_header {
+        client = client.with_api_key_header(header);
+    }
+    if let Some(variable) = &route.headers_env {
+        client = client.with_headers(
+            route_headers(headers, key_header, variable)
+                .with_context(|| format!("route `{name}` headers_env"))?,
+        );
+    }
+    if !route.replay_reasoning {
+        client = client.without_reasoning_replay();
+    }
+    Ok(client)
+}
+
 const ATTEMPTS_PER_ROUTE: u32 = 2;
 const RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(200);
 
@@ -158,7 +271,7 @@ impl Route {
             model: &self.model,
             ..*request
         };
-        self.client.stream(&routed, cancel, on_event).await
+        self.client.stream_boxed(&routed, cancel, on_event).await
     }
 }
 
@@ -219,23 +332,13 @@ mod tests {
     const OPENAI_STREAM: &str =
         include_str!("../../newt-providers/tests/fixtures/openai_tool_use.sse");
 
-    fn route_config(api_key_header: Option<&str>) -> RouteConfig {
-        RouteConfig {
-            protocol: crate::config::Protocol::OpenaiResponses,
-            model: "m".to_owned(),
-            base_url: "http://localhost:3456".to_owned(),
-            key_env: "K".to_owned(),
-            api_key_header: api_key_header.map(str::to_owned),
-            headers_env: Some("H".to_owned()),
-            max_concurrent: 1,
-            replay_reasoning: true,
-        }
+    fn headers(raw: &str, key_header: &str) -> anyhow::Result<HeaderMap> {
+        route_headers(crate::config::parse_headers(raw).unwrap(), key_header, "H")
     }
 
     #[test]
     fn route_headers_are_parsed_and_marked_sensitive() {
-        let headers =
-            route_headers(&route_config(None), "H", "x-gateway-token=tok, x-other = 2").unwrap();
+        let headers = headers("x-gateway-token=tok, x-other = 2", "authorization").unwrap();
         assert_eq!(headers.get("x-gateway-token").unwrap(), "tok");
         assert_eq!(headers.get("x-other").unwrap(), "2");
         assert!(headers.values().all(HeaderValue::is_sensitive));
@@ -243,17 +346,17 @@ mod tests {
 
     #[test]
     fn route_headers_refuse_the_header_that_carries_the_key() {
-        let bearer = route_headers(&route_config(None), "H", "Authorization=Bearer x");
+        let bearer = headers("Authorization=Bearer x", "authorization");
         assert!(bearer.unwrap_err().to_string().contains("key_env"));
-        let custom = route_headers(&route_config(Some("api-key")), "H", "api-key=x");
+        let custom = headers("api-key=x", "api-key");
         assert!(custom.unwrap_err().to_string().contains("key_env"));
-        assert!(route_headers(&route_config(Some("api-key")), "H", "authorization=x").is_ok());
+        assert!(headers("authorization=x", "api-key").is_ok());
     }
 
     #[test]
     fn route_headers_reject_malformed_pairs() {
-        assert!(route_headers(&route_config(None), "H", "x-gateway-token").is_err());
-        assert!(route_headers(&route_config(None), "H", "bad name=x").is_err());
+        assert!(crate::config::parse_headers("x-gateway-token").is_err());
+        assert!(headers("bad name=x", "authorization").is_err());
     }
 
     async fn provider(status: StatusCode, body: &'static str) -> (String, Arc<AtomicUsize>) {
@@ -277,8 +380,9 @@ mod tests {
 
     fn route(base: &str) -> Arc<Route> {
         Arc::new(Route {
-            client: ProviderClient::new(crate::config::Protocol::OpenaiResponses, base, "key")
-                .unwrap(),
+            client: Box::new(
+                ProviderClient::new(crate::config::Protocol::OpenaiResponses, base, "key").unwrap(),
+            ),
             model: "upstream".to_owned(),
             admission: Admission::new(4),
         })

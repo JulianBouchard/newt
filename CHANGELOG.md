@@ -4,6 +4,13 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+Mods: Rust crates that add capabilities, stores, model providers, history and failure policies, observers and trace hooks to newt without forking it, and `newt build` to make a newt with them. The stock `newt` has no mods and runs as before; configs, the event API and the database are unchanged.
+
+### Added
+
+- **Mods.** A mod implements `newt::mods::Mod`: a name, which is its `[mods.<name>]` table in `server.toml`, settings read from that table, and an `install` that puts its parts into slots. Capabilities, observers and stop work add up across mods; the history policy, the failure policy and each trace hook take one mod, and a second one stops newt at startup naming both. A store is picked with `[database] mod = "<name>"` and a model provider, a `Model` as newt's own protocols are, with a route's `protocol = "<name>"`. Everything a mod implements is re-exported from `newt::mods`, so a mod depends on `newt` alone. A table no built-in mod reads stops newt at startup, and so does `[runner] give_up_after` beside a mod's failure policy.
+  - **Library users:** `RunnerBuilder::{observe, history, failures}` take an `Arc<dyn …>`, as the new `capability` does. `FailedTurn::new` builds a failed turn for a failure policy's tests.
+
 ### Fixed
 
 - **An MCP server without tools no longer fails to connect.** newt listed every server's tools, and a server that serves only pages or skills answers that with "method not found", so newt left it out of the turn. newt now lists tools only from a server that says it has them.

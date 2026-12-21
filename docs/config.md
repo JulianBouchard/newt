@@ -28,10 +28,11 @@ At startup newt connects to Postgres and applies the files in `migrations/`, the
 | `embedded` | path | none | Run newt's own Postgres with its data in this directory instead. |
 | `redb` | path | none | Keep everything in a redb file at this path instead of Postgres. Needs a build with the `redb` feature. |
 | `sled` | path | none | Keep everything in a sled directory at this path instead of Postgres. Needs a build with the `sled` feature. |
+| `mod` | string | none | Keep everything in the store a mod offers, by the mod's name. The newt must be built with that mod (`newt build`, see `[mods.<name>]`). |
 | `durability` | `"full"` or `"relaxed"` | `"full"` with `url_env`, `"relaxed"` otherwise | Whether a commit waits for the disk. `full`: every commit is on disk before newt goes on. `relaxed`: commits return without waiting and the store stays consistent, but a crash can lose the newest commits: on Postgres an OS crash or power cut, at most the last second; on redb and sled any crash of newt, at most the last half second. A clean shutdown loses nothing. On Postgres this is `synchronous_commit` for newt's connections; redb and sled flush every half second and on shutdown. |
 | `max_connections` | integer, at least 1 | `10` | Size of the Postgres connection pool. newt opens every connection at startup, so a burst of sessions does not wait for the pool to grow. |
 
-Set exactly one of `url_env`, `embedded`, `redb` and `sled`. On one machine `embedded` is the recommended choice: about as fast as redb and sled with its default `relaxed` durability, and a crash of newt loses nothing (see `docs/storage.md`). `redb` and `sled` are embedded key-value stores: one newt process owns the file, so they suit a single machine and never several instances, and nothing needs to run beside newt. Both keep the same sessions, leases, journal and live feed as Postgres and pass the same storage tests; the differences are in `docs/storage.md`. With `embedded`, newt downloads the Postgres 18 binaries for this platform once (zonky's builds from Maven Central, which bring their own libraries; into `~/.theseus/postgresql`, checked against their published hash), creates the database in `<embedded>/data` on the first start, runs the server on a free local port while newt runs and stops it on exit. A server left running by a newt that was killed is stopped and restarted. It is meant for one machine: several newt instances share a Postgres you run, through `url_env`. It runs with `fsync` on, so an OS crash cannot corrupt it; its speed comes from `durability = "relaxed"`, the default for it. Postgres refuses to run as root, so neither does `embedded`; the Docker setup in `deploy/` uses its own Postgres container. Builds without the default `embedded-postgres` feature reject `embedded`.
+Set exactly one of `url_env`, `embedded`, `redb`, `sled` and `mod`. On one machine `embedded` is the recommended choice: about as fast as redb and sled with its default `relaxed` durability, and a crash of newt loses nothing (see `docs/storage.md`). `redb` and `sled` are embedded key-value stores: one newt process owns the file, so they suit a single machine and never several instances, and nothing needs to run beside newt. Both keep the same sessions, leases, journal and live feed as Postgres and pass the same storage tests; the differences are in `docs/storage.md`. With `embedded`, newt downloads the Postgres 18 binaries for this platform once (zonky's builds from Maven Central, which bring their own libraries; into `~/.theseus/postgresql`, checked against their published hash), creates the database in `<embedded>/data` on the first start, runs the server on a free local port while newt runs and stops it on exit. A server left running by a newt that was killed is stopped and restarted. It is meant for one machine: several newt instances share a Postgres you run, through `url_env`. It runs with `fsync` on, so an OS crash cannot corrupt it; its speed comes from `durability = "relaxed"`, the default for it. Postgres refuses to run as root, so neither does `embedded`; the Docker setup in `deploy/` uses its own Postgres container. Builds without the default `embedded-postgres` feature reject `embedded`.
 
 The pool serves event accepts, turn starts and commits, journal writes, the sweeper and live feeds. Accepting an event takes one connection and starting a turn three, so under a burst (hundreds of sessions receiving events in the same second) turns wait for the pool, not the model. Size it for your bursts: roughly one connection per session you expect to start in the same second, up to what your Postgres allows (`max_connections` there is 100 by default, shared by every newt instance).
 
@@ -52,7 +53,7 @@ Optional. The JSONL event file, used for local runs, sims and `newt-report`.
 | `reserved_interactive` | integer, less than `max_sessions` | a quarter of `max_sessions`, at least 1 (0 when `max_sessions` is 1) | Slots only interactive turns may use. Turns whose events are all `background` priority (protocol 5.1) share the other `max_sessions - reserved_interactive` slots (at least one), so a burst of background work never fills the process and leaves a live chat waiting. An interactive turn can use every slot. |
 | `max_waiting` | integer, at least 1 | `4 * max_sessions` | Woken sessions that may wait for a slot at once. A wake past it is dropped and the session stays in its inbox until the next sweep (every second) finds it again, oldest first, so a burst of notifications cannot pile up unbounded tasks. Counted in `newt_wakes_dropped_total` (protocol 5.10). |
 | `cache_key_buckets` | integer, at least 1, or `"auto"` | `"auto"` | How many prompt cache keys the sessions of one agent share. See below. |
-| `give_up_after` | integer, at least 1 | `5` | Failed attempts after which a turn with no effects is given up and its events dead-lettered. Taking over a turn that never finished, as a crash mid-turn leaves it, counts as an attempt; a turn with an outward call is never given up. |
+| `give_up_after` | integer, at least 1 | `5` | Failed attempts after which a turn with no effects is given up and its events dead-lettered. Taking over a turn that never finished, as a crash mid-turn leaves it, counts as an attempt; a turn with an outward call is never given up. A mod that sets the failure policy decides in its place, and setting both stops newt at startup. |
 
 ### `cache_key_buckets`
 
@@ -90,11 +91,11 @@ A route is one way to reach one model.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `protocol` | `"anthropic-messages"`, `"openai-responses"` or `"openai-chat"` | required | The wire protocol. `openai-chat` is Chat Completions, which vLLM, Ollama, OpenRouter, Together, Groq and most other hosts speak; it carries no reasoning between calls and sends no `prompt_cache_key`. |
+| `protocol` | `"anthropic-messages"`, `"openai-responses"`, `"openai-chat"` or a mod's name | required | The wire protocol. `openai-chat` is Chat Completions, which vLLM, Ollama, OpenRouter, Together, Groq and most other hosts speak; it carries no reasoning between calls and sends no `prompt_cache_key`. Any other name is a provider a mod built into this newt offers; newt hands it the route's `model`, `base_url`, key and headers. |
 | `model` | string | required | The provider's model id, sent in the request. |
 | `base_url` | string | required | Must start with `http://` or `https://`. Newt appends `/v1/messages` for `anthropic-messages` (so use `https://api.anthropic.com`), `/responses` for `openai-responses` (so use `https://api.openai.com/v1`) and `/chat/completions` for `openai-chat` (for example `http://localhost:11434/v1` for Ollama, `https://openrouter.ai/api/v1` for OpenRouter). |
 | `key_env` | string | required | Name of the environment variable that holds the API key. |
-| `api_key_header` | string | none | Header that carries the key. By default `anthropic-messages` sends `x-api-key` and `openai-responses` sends `Authorization: Bearer`. Set it for gateways that use another header, such as `api-key`. |
+| `api_key_header` | string | none | Header that carries the key. By default `anthropic-messages` sends `x-api-key` and `openai-responses` sends `Authorization: Bearer`. Set it for gateways that use another header, such as `api-key`. A route on a mod's protocol refuses it; the mod decides how the key is sent. |
 | `headers_env` | string | none | Name of an environment variable holding extra request headers as `name=value,name=value`, sent on every call next to the key, for gateways that admit a request only with a second header such as an internal token. The header that carries the key is refused here; set it with `key_env`. Values are never logged. Must be set if named. |
 | `max_concurrent` | integer, at least 1 | required | Model calls in flight on this route. Further calls wait. Calls from background-priority turns may use at most `max_concurrent - 1` of the slots (at least 1), which keeps a slot free for interactive turns. |
 | `replay_reasoning` | bool | `true` | `openai-responses` only. Newt asks for encrypted reasoning and sends it back on the next call of the turn. Set `false` for a gateway that can answer two calls from different backends (for example a pool of accounts, or overflow to another provider), which reject each other's encrypted reasoning with `invalid_encrypted_content`. |
@@ -136,6 +137,15 @@ Optional. Without this table, no traces are exported. With it, newt exports one 
 | `service_name` | string | `"newt"` | The `service.name` resource attribute. |
 
 Span ids derive from the session, turn and call, so exporting the same turn twice overwrites rather than duplicates. Export runs off the turn's path and drops events when it falls behind.
+
+## `[mods.<name>]`
+
+Optional. The settings of a mod built into this newt, one table per mod, named after it. A mod with no table runs with its defaults; a mod whose settings have no defaults needs its table. A table that no built-in mod reads stops newt at startup, so a typo in a mod's name never goes unnoticed. The stock `newt` has no mods: `newt build` makes one that does, as the Mods page of the docs shows.
+
+```toml
+[mods.clock]
+utc_offset = "+01:00"
+```
 
 ## Example
 

@@ -24,6 +24,7 @@ sled = ["newt-server/sled"]
 [dependencies]
 anyhow = "1.0.104"
 axum = "0.8.9"
+futures-util = "0.3.34"
 newt-core = { version = "2.7.2", path = "../newt-core" }
 newt-mcp = { version = "2.7.2", path = "../newt-mcp" }
 newt-otlp = { version = "2.7.2", path = "../newt-otlp" }

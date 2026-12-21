@@ -1340,6 +1340,7 @@ version = "2.7.2"
 dependencies = [
  "anyhow",
  "axum",
+ "futures-util",
  "newt-core",
  "newt-mcp",
  "newt-otlp",

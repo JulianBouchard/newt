@@ -53,9 +53,9 @@ pub struct Runner {
     #[serde(default = "default_cache_key_buckets")]
     pub cache_key_buckets: Buckets,
     /// Failed attempts after which a turn with no effects is given up and
-    /// its events dead-lettered.
-    #[serde(default = "default_give_up_after")]
-    pub give_up_after: i32,
+    /// its events dead-lettered; newt's default when unset.
+    #[serde(default)]
+    pub give_up_after: Option<i32>,
 }
 
 impl Runner {
@@ -81,17 +81,13 @@ impl Default for Runner {
             reserved_interactive: None,
             max_waiting: None,
             cache_key_buckets: default_cache_key_buckets(),
-            give_up_after: default_give_up_after(),
+            give_up_after: None,
         }
     }
 }
 
 pub(super) const fn default_cache_key_buckets() -> Buckets {
     Buckets::AUTO
-}
-
-pub(super) const fn default_give_up_after() -> i32 {
-    5
 }
 
 pub(super) const fn default_max_sessions() -> usize {
@@ -141,7 +137,7 @@ pub(super) const fn default_live_days() -> u32 {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Route {
-    pub protocol: Protocol,
+    pub protocol: RouteProtocol,
     pub model: String,
     pub base_url: String,
     pub key_env: String,
@@ -159,6 +155,15 @@ pub(super) const fn default_replay_reasoning() -> bool {
 }
 
 pub use newt_providers::Protocol;
+
+/// How a route talks to its model: a protocol newt speaks itself, or the
+/// name of a mod built into this newt that offers a provider.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum RouteProtocol {
+    Builtin(Protocol),
+    Mod(String),
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
