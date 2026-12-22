@@ -57,6 +57,12 @@ pub struct RunnerConfig {
     pub max_waiting: usize,
     pub cache_key_buckets: Buckets,
     pub retention: Retention,
+    /// Each step of a turn is journaled, and a durable or outward call waits
+    /// for the model response that asked for it to be on disk, so a crash
+    /// resumes the turn where it stopped and never runs a call twice.
+    /// Durability `glass` turns it off: a crash runs the turn again from its
+    /// events.
+    pub journal: bool,
 }
 
 impl Default for RunnerConfig {
@@ -71,6 +77,7 @@ impl Default for RunnerConfig {
             max_waiting: default_max_waiting(16),
             cache_key_buckets: Buckets::Fixed(1),
             retention: Retention::default(),
+            journal: true,
         }
     }
 }

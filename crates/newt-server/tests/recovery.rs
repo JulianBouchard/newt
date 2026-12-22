@@ -59,6 +59,8 @@ impl Tool {
 #[derive(Default)]
 struct World {
     tool: Tool,
+    /// Durability `glass`: the runner keeps no journal.
+    glass: bool,
     effects: Mutex<HashMap<String, usize>>,
     keys: Mutex<Vec<String>>,
     crash: Mutex<Option<Crash>>,
@@ -229,6 +231,7 @@ fn runner(
         max_waiting: 64,
         cache_key_buckets: newt_server::runner::cache_keys::Buckets::Fixed(1),
         retention: newt_server::store::retention::Retention::default(),
+        journal: !world.glass,
     })
     .build()
 }
@@ -253,7 +256,7 @@ struct Recovered {
 
 /// Runs one turn that calls `tool` once, crashes it at `crash`, and lets a
 /// second runner recover the session.
-async fn crash_then_recover(pool: PgPool, tool: Tool, crash: Crash) -> Recovered {
+async fn crash_then_recover(pool: PgPool, tool: Tool, crash: Crash, glass: bool) -> Recovered {
     let store = Store::postgres(pool.clone());
     let event: InboundEvent =
         serde_json::from_value(json!({ "id": "e1", "text": "Tell them yes." })).unwrap();
@@ -263,6 +266,7 @@ async fn crash_then_recover(pool: PgPool, tool: Tool, crash: Crash) -> Recovered
         .unwrap();
     let world = Arc::new(World {
         tool,
+        glass,
         ..World::default()
     });
     *world.crash.lock().unwrap() = Some(crash);
@@ -352,24 +356,24 @@ fn assert_resent_once(recovered: &Recovered) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_crash_before_the_send_resends_once_with_the_same_key(pool: PgPool) {
-    assert_resent_once(&crash_then_recover(pool, Tool::Send, Crash::BeforeEffect).await);
+    assert_resent_once(&crash_then_recover(pool, Tool::Send, Crash::BeforeEffect, false).await);
 }
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_crash_after_the_send_never_sends_twice(pool: PgPool) {
-    assert_resent_once(&crash_then_recover(pool, Tool::Send, Crash::AfterEffect).await);
+    assert_resent_once(&crash_then_recover(pool, Tool::Send, Crash::AfterEffect, false).await);
 }
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_crash_after_an_idempotent_write_retries_it_with_the_same_key(pool: PgPool) {
     let tool = Tool::Write { idempotent: true };
-    assert_resent_once(&crash_then_recover(pool, tool, Crash::AfterEffect).await);
+    assert_resent_once(&crash_then_recover(pool, tool, Crash::AfterEffect, false).await);
 }
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_crash_after_a_write_reports_it_interrupted_instead_of_writing_twice(pool: PgPool) {
     let tool = Tool::Write { idempotent: false };
-    let recovered = crash_then_recover(pool, tool, Crash::AfterEffect).await;
+    let recovered = crash_then_recover(pool, tool, Crash::AfterEffect, false).await;
 
     assert_eq!(recovered.effects, 1, "the write must not run a second time");
     assert_eq!(recovered.keys.len(), 1);
@@ -383,9 +387,24 @@ async fn a_crash_after_a_write_reports_it_interrupted_instead_of_writing_twice(p
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn on_glass_a_crash_starts_the_turn_over_without_a_word_of_the_lost_step(pool: PgPool) {
+    let tool = Tool::Write { idempotent: false };
+    let recovered = crash_then_recover(pool, tool, Crash::AfterEffect, true).await;
+
+    assert_eq!(recovered.effects, 1, "the write ran before the crash");
+    assert!(
+        recovered.results.is_empty(),
+        "glass keeps no journal, so the recovered turn asks the model from the start \
+         and nothing tells it the write ran: {:?}",
+        recovered.results
+    );
+    assert_eq!(recovered.journal_rows, 0);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn a_crash_while_a_write_starts_reports_it_interrupted_too(pool: PgPool) {
     let tool = Tool::Write { idempotent: false };
-    let recovered = crash_then_recover(pool, tool, Crash::BeforeEffect).await;
+    let recovered = crash_then_recover(pool, tool, Crash::BeforeEffect, false).await;
 
     assert_eq!(recovered.effects, 0);
     assert_eq!(recovered.keys.len(), 1);

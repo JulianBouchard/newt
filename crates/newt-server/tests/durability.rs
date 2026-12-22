@@ -1,6 +1,7 @@
 //! What `durability` changes: Postgres connections commit with or without
 //! waiting for the disk, and an embedded store's relaxed commits reach the
-//! disk within a flush interval and on shutdown.
+//! disk within a flush interval and on shutdown. Also `memory`, the store
+//! that never reaches a disk.
 
 #![expect(clippy::unwrap_used, reason = "tests fail loudly on setup errors")]
 
@@ -13,6 +14,7 @@ fn config(durability: Option<Durability>) -> Database {
         embedded: None,
         redb: None,
         sled: None,
+        memory: false,
         module: None,
         durability,
         max_connections: 2,
@@ -44,6 +46,7 @@ async fn postgres_waits_for_the_disk_unless_relaxed() {
     );
     assert_eq!(synchronous_commit(Some(Durability::Full)).await, "on");
     assert_eq!(synchronous_commit(Some(Durability::Relaxed)).await, "off");
+    assert_eq!(synchronous_commit(Some(Durability::Glass)).await, "off");
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -100,6 +103,59 @@ fn embedded_stores_default_to_relaxed_and_postgres_urls_to_full() {
     assert_eq!(asked.durability(), Durability::Full);
 }
 
+#[tokio::test]
+async fn a_memory_database_keeps_sessions_until_newt_stops() {
+    let memory = Database {
+        url_env: None,
+        memory: true,
+        ..config(None)
+    };
+    memory.check().unwrap();
+    assert_eq!(memory.durability(), Durability::Relaxed);
+    let both = Database {
+        memory: true,
+        ..config(None)
+    };
+    assert!(
+        both.check().is_err(),
+        "memory is one store among the others"
+    );
+
+    let event: newt_server::store::InboundEvent =
+        serde_json::from_value(serde_json::json!({ "id": "e1", "text": "hi" })).unwrap();
+    let opened = newt_server::store::database::open(
+        &memory,
+        std::collections::HashMap::<String, usize>::new(),
+    )
+    .await
+    .unwrap();
+    opened
+        .store
+        .accept_event("a", "k", &event, newt_server::store::LiveDetail::default())
+        .await
+        .unwrap();
+    let status = opened.store.session_status("a", "k").await.unwrap();
+    assert!(status.is_some_and(|status| status.pending_events == 1));
+    opened.close().await;
+
+    let reopened = newt_server::store::database::open(
+        &memory,
+        std::collections::HashMap::<String, usize>::new(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        reopened
+            .store
+            .session_status("a", "k")
+            .await
+            .unwrap()
+            .is_none(),
+        "a new newt starts empty"
+    );
+    reopened.close().await;
+}
+
 #[cfg(any(feature = "redb", feature = "sled"))]
 mod embedded {
     use super::*;
@@ -116,6 +172,7 @@ mod embedded {
             embedded: None,
             redb: (engine == "redb").then(|| path.join("newt.redb")),
             sled: (engine == "sled").then(|| path.join("newt.sled")),
+            memory: false,
             module: None,
             durability: None,
             max_connections: 1,

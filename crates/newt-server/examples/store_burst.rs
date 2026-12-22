@@ -148,6 +148,7 @@ async fn main() -> anyhow::Result<()> {
         embedded: (backend == "pg-embedded").then(|| dir.join("pg")),
         redb: (backend == "redb").then(|| dir.join("newt.redb")),
         sled: (backend == "sled").then(|| dir.join("newt.sled")),
+        memory: false,
         module: None,
         durability: match std::env::var("NEWT_STORE_DURABILITY").as_deref() {
             Ok("full") => Some(Durability::Full),

@@ -126,6 +126,11 @@ pub enum Durability {
     /// does any crash lose what a turn waits on before a durable or outward
     /// call: the runner flushes the store first.
     Relaxed,
+    /// The least protection newt has, for the most speed: `relaxed`, no turn
+    /// journal, and newt's own Postgres without `fsync`. A crash runs an
+    /// unfinished turn again from its events, so its writes and sends happen
+    /// again, and an OS crash or power cut can corrupt `embedded` Postgres.
+    Glass,
 }
 
 /// The backend's connection pool, for the runner's samples. A backend

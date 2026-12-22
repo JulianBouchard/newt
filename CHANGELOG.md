@@ -4,6 +4,12 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Added
+
+- **`durability = "glass"`**: the least protection newt has, for the most speed. `relaxed`, no turn journal (no call waits for the store, and a crash runs an unfinished turn again from its events, writes and sends included), and `embedded` Postgres without `fsync` (an OS crash or power cut can corrupt it). A turn still commits all or nothing, and a clean stop still loses nothing.
+  - **Library users:** `RunnerConfig::journal` (on by default), `TurnJournal::off` and the `fsync` argument of `Embedded::start`.
+- **`[database] memory = true`** keeps everything in newt's memory, gone when newt stops: for trying newt and for tests. With `glass`, nothing a turn does waits for a disk.
+
 ## [2.8.0] - 2026-12-21
 
 Mods: Rust crates that add capabilities, stores, model providers, history and failure policies, observers and trace hooks to newt without forking it, and `newt build` to make a newt with them. The stock `newt` has no mods and runs as before; configs, the event API and the database are unchanged.

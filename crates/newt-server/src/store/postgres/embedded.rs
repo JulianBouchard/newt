@@ -26,13 +26,14 @@ pub struct Embedded {
 
 impl Embedded {
     /// Starts the server in `dir` and returns it with the URL of newt's
-    /// database on it.
-    pub async fn start(dir: &Path) -> anyhow::Result<(Self, String)> {
+    /// database on it. Without `fsync`, an OS crash or power cut can corrupt
+    /// the database (durability `glass`).
+    pub async fn start(dir: &Path, fsync: bool) -> anyhow::Result<(Self, String)> {
         std::fs::create_dir_all(dir).with_context(|| {
             format!("creating the embedded database directory {}", dir.display())
         })?;
         let dir = dir.canonicalize()?;
-        let mut postgres = PostgreSQL::new(settings(&dir)?);
+        let mut postgres = PostgreSQL::new(settings(&dir, fsync)?);
         if postgres.status() == Status::Started
             && let Err(error) = postgres.stop().await
         {
@@ -65,7 +66,7 @@ impl Embedded {
     }
 }
 
-fn settings(dir: &Path) -> anyhow::Result<Settings> {
+fn settings(dir: &Path, fsync: bool) -> anyhow::Result<Settings> {
     let mut settings = Settings::new();
     remove_empty_dir(&settings.data_dir);
     if let Some(parent) = settings.password_file.parent() {
@@ -83,10 +84,14 @@ fn settings(dir: &Path) -> anyhow::Result<Settings> {
     settings.temporary = false;
     // postgresql_embedded starts the server with `-F` (fsync off), which an
     // OS crash can turn into a corrupt cluster. The speed comes from
-    // `synchronous_commit = off` (durability `relaxed`) instead.
-    settings
-        .configuration
-        .insert("fsync".to_owned(), "on".to_owned());
+    // `synchronous_commit = off` (durability `relaxed`) instead, except
+    // under `glass`, which asks for that risk.
+    let on_or_off = if fsync { "on" } else { "off" };
+    for setting in ["fsync", "full_page_writes"] {
+        settings
+            .configuration
+            .insert(setting.to_owned(), on_or_off.to_owned());
+    }
     settings.timeout = Some(COMMAND_TIMEOUT);
     Ok(settings)
 }
