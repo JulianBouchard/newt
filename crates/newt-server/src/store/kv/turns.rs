@@ -57,6 +57,21 @@ pub(super) fn history(read: &dyn Read, agent: &str, key: &str) -> Result<Vec<Mes
     Ok(history)
 }
 
+/// Every message since the latest reset, whose checkpoint has no summary.
+pub(super) fn conversation(
+    read: &dyn Read,
+    agent: &str,
+    key: &str,
+) -> Result<Vec<Message>, StoreError> {
+    let checkpoints: Vec<CheckpointRow> =
+        rows::scan(read, &keys::session(keys::CHECKPOINT, agent, key))?;
+    let reset = checkpoints
+        .iter()
+        .rfind(|checkpoint| checkpoint.summary.is_empty())
+        .map_or(-1, |checkpoint| checkpoint.through_seq);
+    rows::messages_after(read, agent, key, reset)
+}
+
 /// Appends messages to history from `seq`; returns the seq after the last.
 fn append_history(
     write: &mut dyn Write,

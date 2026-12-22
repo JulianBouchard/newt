@@ -74,7 +74,7 @@ impl From<sqlx::Error> for ForkError {
 }
 
 /// Statements of one kind on their way at once. More work than that shares
-/// the next one, and most of the pool stays free for turn starts and commits.
+/// the next one instead of taking another connection from the pool.
 const LANES: usize = 2;
 
 #[derive(Debug, Clone)]
@@ -397,6 +397,10 @@ impl Storage for PgStore {
         let store = self.clone();
         let (agent, key, event_id) = (agent.to_owned(), key.to_owned(), event_id.to_owned());
         Box::pin(async move { Ok(store.received(&agent, &key, &event_id).await?) })
+    }
+
+    fn conversation(&self, agent: &str, key: &str) -> Owned<Vec<Message>> {
+        PgStore::conversation(self, agent, key)
     }
 
     fn read_history(&self, agent: &str, key: &str) -> Owned<Option<Vec<HistoryEntry>>> {

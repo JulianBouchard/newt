@@ -563,6 +563,11 @@ impl Storage for KvStore {
         self.blocking(move |store| store.received_seq(&agent, &key, &event_id))
     }
 
+    fn conversation(&self, agent: &str, key: &str) -> Owned<Vec<Message>> {
+        let (agent, key) = (agent.to_owned(), key.to_owned());
+        self.blocking(move |store| store.read(|read| turns::conversation(read, &agent, &key)))
+    }
+
     fn read_history(&self, agent: &str, key: &str) -> Owned<Option<Vec<HistoryEntry>>> {
         let (agent, key) = strings([agent, key]);
         self.blocking(move |store| store.read_history(&agent, &key))

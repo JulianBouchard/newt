@@ -5,12 +5,15 @@
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
+use newt_capabilities::history_search::{HistorySearch, HistorySource};
 use newt_capabilities::memory::Memory;
 use newt_capabilities::notes::{NotesStore, NotesTool};
 use newt_capabilities::skills::{SkillSource, Skills};
 use newt_capabilities::workspace::Pages;
 use newt_core::capability::Capability;
+use newt_core::message::{Message, ToolCall};
 use newt_core::notes::Notes;
+use newt_core::tools::{ToolDef, ToolOutput};
 use serde::Deserialize;
 
 use crate::backend::Prepared;
@@ -31,30 +34,60 @@ pub enum MemoryLevel {
     /// The `memory` tool over notes on the person, which every checkpoint
     /// carries word for word.
     Notes,
+    /// `Notes`, with `search_history` over the whole conversation and a
+    /// review of the notes every ten turns.
+    #[serde(rename = "notes+")]
+    NotesPlus,
 }
 
 impl MemoryLevel {
-    /// The capability that gives a turn this memory.
+    /// Whether the agent keeps notes on the person.
     #[must_use]
-    pub fn capability(self, store: &Store, lease: &Lease) -> Option<Box<dyn Capability>> {
+    pub const fn keeps_notes(self) -> bool {
+        matches!(self, Self::Notes | Self::NotesPlus)
+    }
+
+    /// The capabilities that give a turn this memory.
+    #[must_use]
+    pub fn capabilities(self, store: &Store, lease: &Lease) -> Vec<Box<dyn Capability>> {
+        let session = || LeasedSession {
+            store: store.clone(),
+            lease: lease.clone(),
+        };
         match self {
-            Self::None => None,
-            Self::Remember => Some(Box::new(Memory)),
-            Self::Notes => Some(Box::new(NotesTool::new(SessionNotes {
-                store: store.clone(),
-                lease: lease.clone(),
-            }))),
+            Self::None => Vec::new(),
+            Self::Remember => vec![Box::new(Memory)],
+            Self::Notes => vec![Box::new(NotesTool::new(session()))],
+            Self::NotesPlus => vec![
+                Box::new(NotesTool::new(session())),
+                Box::new(HistorySearch::new(session())),
+            ],
         }
     }
 }
 
-/// One session's notes in the store, written under the turn's lease.
-struct SessionNotes {
+/// One session in the store: its history to search, and its notes, written
+/// under the turn's lease.
+struct LeasedSession {
     store: Store,
     lease: Lease,
 }
 
-impl NotesStore for SessionNotes {
+impl HistorySource for LeasedSession {
+    fn messages(&self) -> BoxFuture<'_, Result<Vec<Message>, String>> {
+        Box::pin(async move {
+            self.store
+                .conversation(&self.lease.agent, &self.lease.key)
+                .await
+                .map_err(|error| {
+                    tracing::warn!(agent = %self.lease.agent, key = %self.lease.key, %error, "reading history failed");
+                    "newt could not read the conversation.".to_owned()
+                })
+        })
+    }
+}
+
+impl NotesStore for LeasedSession {
     fn load(&self) -> BoxFuture<'_, Result<Notes, String>> {
         Box::pin(async move {
             self.store
@@ -108,7 +141,7 @@ impl<H: SkillSource> Prepared<H> {
         &self,
         sources: &[Arc<dyn CapabilitySource>],
         turn: TurnScope<'_>,
-        memory: Option<Box<dyn Capability>>,
+        memory: Vec<Box<dyn Capability>>,
     ) -> TurnCapabilities<'_> {
         let index_wait = if self.settings.builtin_tools.offers("read_file") {
             self.settings.page_index_wait
@@ -130,7 +163,7 @@ impl<H: SkillSource> Prepared<H> {
 /// One turn's capabilities, built from what [`Backend::prepare`](crate::backend::Backend::prepare) returned.
 pub struct TurnCapabilities<'a> {
     pages: Pages,
-    memory: Option<Box<dyn Capability>>,
+    memory: Vec<Box<dyn Capability>>,
     skills: Option<Skills<'a>>,
     added: Vec<Box<dyn Capability>>,
 }
@@ -140,17 +173,53 @@ impl std::fmt::Debug for TurnCapabilities<'_> {
         formatter
             .debug_struct("TurnCapabilities")
             .field("pages", &self.pages)
-            .field("memory", &self.memory.is_some())
+            .field("memory", &self.memory.len())
             .field("skills", &self.skills)
             .field("added", &self.added.len())
             .finish()
     }
 }
 
+/// A source's capability in a turn that must not act: the prompt is the
+/// same, and its calls are refused.
+struct Refused(Box<dyn Capability>);
+
+impl Capability for Refused {
+    fn tools(&self) -> Vec<ToolDef> {
+        self.0.tools()
+    }
+
+    fn system(&self) -> Option<String> {
+        self.0.system()
+    }
+
+    fn call<'a>(&'a self, call: &'a ToolCall) -> BoxFuture<'a, ToolOutput> {
+        Box::pin(std::future::ready(refused_in_review(call)))
+    }
+}
+
+/// The answer to a call that would act during a review of the notes.
+pub(crate) fn refused_in_review(call: &ToolCall) -> ToolOutput {
+    ToolOutput::error(format!(
+        "`{}` does not run while you review your notes; only the memory tool changes anything now.",
+        call.name
+    ))
+}
+
 impl TurnCapabilities<'_> {
+    /// The same capabilities with what the sources added refusing its calls.
+    pub(crate) fn for_review(mut self) -> Self {
+        self.added = self
+            .added
+            .into_iter()
+            .map(|added| Box::new(Refused(added)) as Box<dyn Capability>)
+            .collect();
+        self
+    }
+
     pub fn list(&self) -> Vec<&dyn Capability> {
         std::iter::once(&self.pages as &dyn Capability)
-            .chain(self.memory.as_deref())
+            .chain(self.memory.iter().map(|memory| &**memory))
             .chain(self.skills.as_ref().map(|skills| skills as &dyn Capability))
             .chain(self.added.iter().map(|added| &**added))
             .collect()

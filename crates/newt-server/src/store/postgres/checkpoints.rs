@@ -26,6 +26,19 @@ const COMPACTION_STATE: &str = "with latest as ( \
          from sessions where agent = $1 and key = $2)";
 
 impl PgStore {
+    pub(super) fn conversation(&self, agent: &str, key: &str) -> Owned<Vec<Message>> {
+        let pool = self.pool.clone();
+        let (agent, key) = (agent.to_owned(), key.to_owned());
+        Box::pin(async move {
+            let messages: Vec<Json<Message>> = sqlx::query_scalar(CONVERSATION)
+                .bind(agent)
+                .bind(key)
+                .fetch_all(&pool)
+                .await?;
+            Ok(messages.into_iter().map(|Json(message)| message).collect())
+        })
+    }
+
     pub(super) fn history(&self, lease: &Lease) -> Owned<Vec<Message>> {
         let pool = self.pool.clone();
         let lease = lease.clone();
@@ -128,6 +141,13 @@ impl PgStore {
         })
     }
 }
+
+/// A reset writes a checkpoint with no summary.
+const CONVERSATION: &str = "select h.entry from history h \
+     where h.agent = $1 and h.key = $2 and h.kind = 'message' \
+       and h.seq > coalesce((select max(through_seq) from checkpoints \
+         where agent = $1 and key = $2 and summary = ''), -1) \
+     order by h.seq";
 
 const HISTORY: &str = "with latest as ( \
        select through_seq, nullif(summary, '') as summary from checkpoints \

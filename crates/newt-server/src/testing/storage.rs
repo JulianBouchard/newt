@@ -573,6 +573,10 @@ pub async fn a_reset_turn_starts_the_conversation_over(make: Make) {
         texts(&[Message::user_text("new")])
     );
     assert_eq!(store.read_history(A, "k").await.unwrap().unwrap().len(), 2);
+    assert_eq!(
+        texts(&store.conversation(A, "k").await.unwrap()),
+        texts(&[Message::user_text("new")])
+    );
 }
 
 pub async fn compaction_writes_a_checkpoint_the_history_starts_from(make: Make) {
@@ -618,6 +622,15 @@ pub async fn compaction_writes_a_checkpoint_the_history_starts_from(make: Make) 
             Message::user_text("flushed")
         ])
     );
+    assert_eq!(
+        texts(&store.conversation(A, "k").await.unwrap()),
+        texts(&[
+            Message::user_text("a"),
+            Message::user_text("b"),
+            Message::user_text("flushed")
+        ]),
+        "the conversation keeps what the checkpoint replaced"
+    );
     let state = store.compaction_state(&lease).await.unwrap();
     assert_eq!(state.rows.len(), 1);
     assert_eq!(state.open_commitments, vec!["send the list".to_owned()]);
@@ -647,6 +660,7 @@ pub async fn notes_are_written_under_the_lease_and_follow_forks_and_deletes(make
     let notes = Notes {
         profile: vec!["Ana, data engineer".to_owned()],
         notes: vec!["Remote only".to_owned()],
+        turns_since_review: 3,
     };
     store.set_notes(&lease, notes.clone()).await.unwrap();
     assert_eq!(store.notes(A, "k").await.unwrap(), notes);

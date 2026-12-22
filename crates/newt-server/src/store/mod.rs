@@ -364,6 +364,10 @@ pub trait Storage: std::fmt::Debug + Send + Sync + 'static {
     /// The session's history in order, `None` when there is no such session.
     fn read_history(&self, agent: &str, key: &str) -> Owned<Option<Vec<HistoryEntry>>>;
 
+    /// Every message since the session last started over, also those a
+    /// checkpoint has replaced.
+    fn conversation(&self, agent: &str, key: &str) -> Owned<Vec<Message>>;
+
     /// Creates the target session with the source's history and checkpoints up
     /// to the cut and its notes as they are now, and returns how many history
     /// entries it copied. Nothing else is copied: no pending events, journal
