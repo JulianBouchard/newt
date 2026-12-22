@@ -1,0 +1,100 @@
+---
+import Block from "./Block.astro";
+import { type Loadout, environment, runCommands, serverToml, TARGETS } from "./loadout";
+import type { Catalogue } from "./catalogue";
+
+interface Props {
+  catalogue: Catalogue;
+  loadout: Loadout;
+}
+
+const { catalogue, loadout } = Astro.props;
+---
+
+<div class="output">
+  <Block title="server.toml" id="server-toml">
+    <Fragment slot="actions">
+      <button type="button" data-copy="toml">Copy</button>
+      <button type="button" data-download>Download</button>
+    </Fragment>
+    <pre tabindex="0" aria-label="server.toml"><code data-output="toml">{serverToml(catalogue, loadout)}</code></pre>
+  </Block>
+
+  <Block title="Run it">
+    <Fragment slot="actions">
+      <div class="targets" role="radiogroup" aria-label="Machine">
+        {
+          TARGETS.map(({ id, title }, index) => (
+            <label>
+              <input type="radio" name="target" value={id} id={`target-${id}`} checked={index === 0} />
+              {title}
+            </label>
+          ))
+        }
+      </div>
+      <button type="button" data-copy="commands">Copy</button>
+    </Fragment>
+    <p>In the folder with <code>server.toml</code>, with your agent core running at its <code>mcp</code> address:</p>
+    {
+      TARGETS.map(({ id, title }) => (
+        <pre data-target={id} tabindex="0" aria-label={`Commands for ${title}`}><code data-output={id}>{runCommands(catalogue, loadout, id)}</code></pre>
+      ))
+    }
+    <dl data-environment>
+      {
+        environment(catalogue, loadout).map(([name, explanation]) => (
+          <div>
+            <dt>{name}</dt>
+            <dd>{explanation}</dd>
+          </div>
+        ))
+      }
+    </dl>
+  </Block>
+</div>
+
+<style>
+  .output {
+    display: grid;
+    gap: 2rem;
+    margin-top: 3rem;
+  }
+
+  .targets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .targets input {
+    accent-color: var(--sl-color-accent);
+  }
+
+  [data-target] {
+    display: none;
+  }
+
+  dl {
+    display: grid;
+    gap: 0.6rem;
+    margin: 0;
+    font-size: var(--sl-text-sm);
+  }
+
+  dl :global(dt) {
+    font-family: var(--sl-font-mono);
+    color: var(--sl-color-white);
+  }
+
+  dl :global(dd) {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  @media (min-width: 50rem) {
+    dl :global(div) {
+      display: grid;
+      grid-template-columns: 16rem 1fr;
+    }
+  }
+</style>

@@ -1,0 +1,45 @@
+---
+import { limb, type Point, toe } from "./geometry";
+import StationMarks from "./StationMarks.astro";
+
+const HULL = "M150 0C150 -28 172 -50 202 -59C232 -68 258 -66 274 -57C288 -49 298 -43 314 -44C330 -45 342 -53 364 -57C402 -65 442 -69 482 -67C530 -65 566 -58 592 -49C612 -42 628 -37 644 -34";
+
+interface Leg {
+  joints: [Point, Point, Point];
+  radii: [number, number, number];
+  toes: Point[];
+}
+
+const LEGS: Leg[] = [
+  { joints: [[366, -46], [398, -110], [342, -152]], radii: [17, 9, 5.5], toes: [[172, 34], [202, 46], [232, 48], [264, 36]] },
+  { joints: [[588, -40], [558, -110], [620, -154]], radii: [21, 11, 6.5], toes: [[252, 30], [280, 44], [307, 52], [333, 47], [2, 34]] },
+];
+---
+
+<g id="airframe-half">
+  {
+    LEGS.map(({ joints: [root, knee, ankle], radii: [thick, middle, thin], toes }) => (
+      <g class="solid">
+        {toes.map(([angle, length]) => <path d={toe(ankle, angle, length)} stroke-width="1.8" />)}
+        <circle cx={ankle[0]} cy={ankle[1]} r={thin + 3} stroke-width="2" />
+        <path d={limb(ankle, knee, thin, middle)} />
+        <path d={limb(root, knee, thick, middle + 1)} />
+        {[knee, ankle].map(([x, y]) => (
+          <>
+            <circle cx={x} cy={y} r="3.5" stroke-width="1.5" />
+            <path d={`M${x - 26} ${y}H${x + 26}M${x} ${y - 26}V${y + 26}`} class="construction" />
+          </>
+        ))}
+      </g>
+    ))
+  }
+  <path d="M234 -60L326 -65L380 -82L416 -62L300 -36Z" class="solid hull" stroke-width="2" />
+  <path d="M262 -56L330 -59L381 -75" class="fine" />
+  <path d={HULL} class="solid hull" />
+  <path d="M194 -56C196 -70 224 -74 229 -61C231 -52 224 -46 212 -46C202 -46 194 -49 194 -56Z" class="solid" stroke-width="2.4" />
+  <ellipse cx="211" cy="-58" rx="8" ry="6" stroke-width="1.5" />
+  <path d="M160 -11C176 -30 200 -39 240 -43C262 -45 282 -46 296 -44M166 -6L171 -10" stroke-width="1.5" />
+  <path d="M180 -42Q170 -22 169 0" class="fine" />
+</g>
+<use href="#airframe-half" transform="scale(1 -1)" />
+<StationMarks stations={[{ x: 304, number: 2 }, { x: 360, number: 3 }]} />

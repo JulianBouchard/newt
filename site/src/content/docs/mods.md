@@ -81,11 +81,11 @@ max_concurrent = 4
 
 | Slot | What a mod puts there | How many | Built in |
 |---|---|---|---|
-| Capability | Tools, text for the system prompt, an opening for each turn, a look at each step's results | Any number, added up | Pages, skills, `remember`, `memory` |
+| Capability | Tools, text for the system prompt, an opening for each turn, a look at each step's results | Any number, added up | Pages, skills, `remember`, `memory`, `search_history` |
 | Observer | Every turn event and server event, as they happen | Any number, added up | The event log, OTLP traces |
 | History policy | What of each turn becomes history | One | `retained`, `keep_all_tool_calls` |
 | Failure policy | Whether a failed turn runs again or its events are dead-lettered | One | `give_up_after` |
-| Store | Sessions, inboxes, history, the journal and the live feed | One per mod, picked by `[database] mod` | Postgres, embedded Postgres, redb, sled |
+| Store | Sessions, inboxes, history, the journal and the live feed | One per mod, picked by `[database] mod` | Postgres, embedded Postgres, redb, sled, memory |
 | Provider | One wire protocol to a model | One per mod, picked by a route's `protocol` | `anthropic-messages`, `openai-responses`, `openai-chat` |
 | Trace enricher | Attributes on every exported span of a session | One | |
 | Trace redactor | Content rewritten before it leaves in a trace | One | |

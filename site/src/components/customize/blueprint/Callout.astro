@@ -1,0 +1,34 @@
+---
+import type { Point } from "./geometry";
+
+interface Props {
+  number: number;
+  title: string;
+  at: Point;
+  target: Point;
+  options: { key: string; title: string; spec: string }[];
+}
+
+const { number, title, at: [x, y], target: [targetX, targetY], options } = Astro.props;
+const above = y < targetY;
+const reach = Math.hypot(targetX - x, targetY - y);
+const [startX, startY] = [x + ((targetX - x) / reach) * 18, y + ((targetY - y) / reach) * 18].map(Math.round);
+const firstLine = above ? y - 82 : y + 44;
+---
+
+<path d={`M${startX} ${startY}L${targetX} ${targetY}`} stroke-width="1.4" />
+<circle cx={targetX} cy={targetY} r="4" class="inked" />
+<circle cx={Math.max(x, 165)} cy={above ? y + 33 : y - 33} r="60" class="touch-area" />
+<circle cx={x} cy={y} r="18" class="solid balloon" stroke-width="2" />
+<text x={x} y={y + 8} class="number">{number}</text>
+<g class="note" aria-hidden="true">
+  <text x={x - 18} y={firstLine} class="slot">{title}</text>
+  {
+    options.map(({ key, title, spec }) => (
+      <g data-part={key}>
+        <text x={x - 18} y={firstLine + 25} class="chosen">{title}</text>
+        <text x={x - 18} y={firstLine + 49}>{spec}</text>
+      </g>
+    ))
+  }
+</g>

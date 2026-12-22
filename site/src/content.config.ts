@@ -9,6 +9,10 @@ export const collections = {
     loader: docsLoader(),
     schema: docsSchema({ extend: z.object({ sourceFile: z.string().optional() }) }),
   }),
+  loadout: defineCollection({
+    loader: file("../crates/newt/loadout.toml"),
+    schema: z.array(z.unknown()),
+  }),
   mods: defineCollection({
     loader: file("src/data/mods.toml"),
     schema: z
