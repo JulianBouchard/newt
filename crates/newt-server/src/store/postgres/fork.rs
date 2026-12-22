@@ -46,8 +46,10 @@ pub(super) async fn history(
 /// live feed.
 pub(super) async fn fork(pool: &PgPool, fork: Fork<'_>) -> Result<i64, ForkError> {
     let mut tx = pool.begin().await?;
+    // Entries up to the cut never change, so the source only has to stay:
+    // `for key share` holds off its deletion and lets its turns commit.
     let next: Option<(i64,)> = sqlx::query_as(
-        "select next_history_seq from sessions where agent = $1 and key = $2 for share",
+        "select next_history_seq from sessions where agent = $1 and key = $2 for key share",
     )
     .bind(fork.agent)
     .bind(fork.key)
