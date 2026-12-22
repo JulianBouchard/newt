@@ -10,6 +10,7 @@ use newt_core::turn::{Compaction, TurnDeps, TurnInput, run_turn};
 use crate::backend::{Backend, Prepared};
 use crate::observe::events::ServerEventKind;
 use crate::runner::Inner;
+use crate::runner::capabilities::MemoryLevel;
 use crate::sessions::{CommitError, Lease};
 use crate::store::checkpoints::LiveRow;
 
@@ -43,6 +44,7 @@ pub(crate) async fn compact_if_over_budget<B: Backend, M: Model>(
             key: &lease.key,
             turn_id: &turn_id,
         },
+        inner.memory(lease),
     );
     let result = run_turn(
         &TurnDeps {
@@ -72,13 +74,16 @@ pub(crate) async fn compact_if_over_budget<B: Backend, M: Model>(
         }),
     )
     .await;
-    let (outcome, checkpoint) = match result {
+    let (outcome, mut checkpoint) = match result {
         Ok(mut outcome) => match outcome.checkpoint.take() {
             Some(checkpoint) => (outcome, checkpoint),
             None => return compaction_failed(inner, lease, "it ended without a checkpoint").await,
         },
         Err(failure) => return compaction_failed(inner, lease, &failure.error.to_string()).await,
     };
+    if inner.memory_level(&lease.agent) == MemoryLevel::Notes {
+        checkpoint.notes = inner.store.notes(&lease.agent, &lease.key).await?;
+    }
     match inner
         .store
         .commit_compaction(

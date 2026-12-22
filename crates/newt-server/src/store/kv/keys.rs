@@ -13,6 +13,7 @@ pub(super) const CHECKPOINT: u8 = b'c';
 pub(super) const JOURNAL: u8 = b'j';
 pub(super) const LIVE: u8 = b'l';
 pub(super) const TURN_END: u8 = b't';
+pub(super) const NOTES: u8 = b'm';
 /// Counters, under their own tag `n`.
 pub(super) const INBOX_IDS: &[u8] = b"n/inbox";
 pub(super) const TURN_END_IDS: &[u8] = b"n/turn_end";

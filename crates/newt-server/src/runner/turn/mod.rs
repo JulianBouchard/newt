@@ -209,6 +209,7 @@ async fn run_one_turn<B: Backend, M: Model>(
             key: &lease.key,
             turn_id: &plan.turn_id,
         },
+        inner.memory(lease),
     );
     let result = run_turn(
         &TurnDeps {

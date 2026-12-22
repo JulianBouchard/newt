@@ -9,6 +9,8 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - **`durability = "glass"`**: the least protection newt has, for the most speed. `relaxed`, no turn journal (no call waits for the store, and a crash runs an unfinished turn again from its events, writes and sends included), and `embedded` Postgres without `fsync` (an OS crash or power cut can corrupt it). A turn still commits all or nothing, and a clean stop still loses nothing.
   - **Library users:** `RunnerConfig::journal` (on by default), `TurnJournal::off` and the `fsync` argument of `Embedded::start`.
 - **`[database] memory = true`** keeps everything in newt's memory, gone when newt stops: for trying newt and for tests. With `glass`, nothing a turn does waits for a disk.
+- **`[agents.<name>] memory`** picks what an agent keeps beyond its conversation: `"remember"`, the default and what newt did before; `"none"`; or `"notes"`, a `memory` tool that edits a profile of the person and notes on them, at most 1,375 and 2,200 characters, kept outside history. Every checkpoint carries the notes word for word, so compaction never rewrites them, and they reach the prompt only with a checkpoint, so the cached prefix holds. Notes belong to one session, so one person's never reach another's.
+  - **Library users:** `RunnerBuilder::memory` and `MemoryLevel`; `Storage::{notes, set_notes}`, which a store in a mod now has to implement (the storage contract covers both); `Checkpoint::notes`.
 
 ## [2.8.0] - 2026-12-21
 

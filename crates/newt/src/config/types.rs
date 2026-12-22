@@ -1,4 +1,5 @@
 use newt_server::runner::cache_keys::Buckets;
+use newt_server::runner::capabilities::MemoryLevel;
 use serde::Deserialize;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -187,6 +188,9 @@ pub struct Agent {
     /// Unconsumed events one session of this agent may hold.
     #[serde(default = "default_max_pending_events")]
     pub max_pending_events: usize,
+    /// What the agent keeps between turns beyond its conversation.
+    #[serde(default)]
+    pub memory: MemoryLevel,
 }
 
 pub(super) const fn default_max_pending_events() -> usize {

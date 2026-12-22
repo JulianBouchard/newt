@@ -24,6 +24,7 @@ use crate::store::{AcceptError, InboundEvent, LiveDetail, Notified, Store};
 use newt_core::checkpoint::Checkpoint;
 use newt_core::journal::JournalEntry;
 use newt_core::message::Message;
+use newt_core::notes::Notes;
 use newt_core::prompt::Lane;
 use serde_json::{Value, json};
 
@@ -81,6 +82,7 @@ macro_rules! __storage_scenarios {
             a_commit_saves_provider_state_and_queues_its_turn_end,
             a_reset_turn_starts_the_conversation_over,
             compaction_writes_a_checkpoint_the_history_starts_from,
+            notes_are_written_under_the_lease_and_follow_forks_and_deletes,
             a_failed_compaction_backs_off,
             a_failed_turn_backs_the_session_off,
             cancel_requests_reach_the_owner_and_its_heartbeat,
@@ -635,6 +637,49 @@ pub async fn compaction_writes_a_checkpoint_the_history_starts_from(make: Make) 
         )
         .await;
     assert!(matches!(fenced, Err(CommitError::Fenced)));
+}
+
+pub async fn notes_are_written_under_the_lease_and_follow_forks_and_deletes(make: Make) {
+    let store = store(make);
+    assert_eq!(store.notes(A, "k").await.unwrap(), Notes::default());
+    let id = accept(&store, "k", "e1").await;
+    let lease = claim(&store, "k", "one").await;
+    let notes = Notes {
+        profile: vec!["Ana, data engineer".to_owned()],
+        notes: vec!["Remote only".to_owned()],
+    };
+    store.set_notes(&lease, notes.clone()).await.unwrap();
+    assert_eq!(store.notes(A, "k").await.unwrap(), notes);
+    let stale = Lease {
+        epoch: lease.epoch - 1,
+        ..lease.clone()
+    };
+    assert!(matches!(
+        store.set_notes(&stale, Notes::default()).await,
+        Err(CommitError::Fenced)
+    ));
+    assert_eq!(store.notes(A, "k").await.unwrap(), notes);
+
+    store
+        .commit_turn(&lease, commit("t1", &["a"], vec![id]), TTL)
+        .await
+        .unwrap();
+    store.release(&lease).await.unwrap();
+    let fork = Fork {
+        agent: A,
+        key: "k",
+        into_agent: A,
+        into_key: "f",
+        through_turn: None,
+    };
+    store.fork(fork).await.unwrap();
+    assert_eq!(store.notes(A, "f").await.unwrap(), notes);
+    assert_eq!(
+        store.delete_session(A, "k").await.unwrap(),
+        Deleted::Deleted
+    );
+    assert_eq!(store.notes(A, "k").await.unwrap(), Notes::default());
+    assert_eq!(store.notes(A, "f").await.unwrap(), notes);
 }
 
 pub async fn a_failed_compaction_backs_off(make: Make) {

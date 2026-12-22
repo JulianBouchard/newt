@@ -19,6 +19,7 @@ pub mod commit;
 pub mod event;
 pub mod journal;
 pub mod message;
+pub mod notes;
 mod nul;
 pub mod prompt;
 pub mod provider;

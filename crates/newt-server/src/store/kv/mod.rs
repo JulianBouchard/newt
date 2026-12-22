@@ -41,6 +41,7 @@ use std::time::Duration;
 use newt_core::checkpoint::Checkpoint;
 use newt_core::journal::JournalEntry;
 use newt_core::message::Message;
+use newt_core::notes::Notes;
 use newt_core::prompt::Lane;
 use serde_json::Value;
 use tokio::sync::broadcast;
@@ -581,6 +582,33 @@ impl Storage for KvStore {
     fn delete_session(&self, agent: &str, key: &str) -> Owned<Deleted> {
         let (store, (agent, key)) = (self.clone(), strings([agent, key]));
         Box::pin(async move { store.delete_session(agent, key).await })
+    }
+
+    fn notes(&self, agent: &str, key: &str) -> Owned<Notes> {
+        let (agent, key) = strings([agent, key]);
+        self.blocking(move |store| {
+            store.read(|read| {
+                Ok(rows::get(read, &keys::session(keys::NOTES, &agent, &key))?.unwrap_or_default())
+            })
+        })
+    }
+
+    fn set_notes(&self, lease: &Lease, notes: Notes) -> Owned<(), CommitError> {
+        let (store, lease) = (self.clone(), lease.clone());
+        Box::pin(async move {
+            store
+                .write_with(true, move |write| {
+                    let (agent, key) = (lease.agent.as_str(), lease.key.as_str());
+                    let held = rows::session(&*write, agent, key)?
+                        .is_some_and(|session| session.holds(&lease));
+                    if !held {
+                        return Err(CommitError::Fenced);
+                    }
+                    rows::put(write, &keys::session(keys::NOTES, agent, key), &notes)?;
+                    Ok(())
+                })
+                .await
+        })
     }
 }
 

@@ -1,6 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "tests fail loudly on setup errors")]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -15,6 +15,7 @@ use newt_core::tools::NoTools;
 use newt_server::backend::{
     AgentSettings, Backend, BackendError, Prepared, SessionState, TurnRequest, TurnState,
 };
+use newt_server::runner::capabilities::MemoryLevel;
 use newt_server::runner::{Runner, RunnerConfig};
 use newt_server::sessions::Lease;
 use newt_server::store::LiveDetail;
@@ -69,6 +70,7 @@ impl Backend for Budgeted {
 #[derive(Default)]
 struct Chatty {
     fail_compaction: bool,
+    takes_notes: bool,
     largest_history: Mutex<usize>,
     compactions: Mutex<usize>,
     refusals: Mutex<usize>,
@@ -131,12 +133,15 @@ impl Chatty {
             if self.fail_compaction {
                 return vec![Part::text("Not now.")];
             }
-            let compactions = self.compactions.lock().unwrap();
-            return vec![call(
-                "m",
-                "remember",
-                json!({ "note": format!("Flushed fact {}", *compactions) }),
-            )];
+            let fact = format!("Flushed fact {}", *self.compactions.lock().unwrap());
+            if self.takes_notes {
+                return vec![call(
+                    "m",
+                    "memory",
+                    json!({ "action": "add", "target": "notes", "content": fact }),
+                )];
+            }
+            return vec![call("m", "remember", json!({ "note": fact }))];
         }
         if self.fail_compaction {
             return vec![Part::text("Still not now.")];
@@ -241,11 +246,17 @@ async fn until_idle(store: &Store) {
 }
 
 fn runner(pool: &PgPool, model: Chatty) -> Runner<Budgeted, Chatty> {
+    let memory = if model.takes_notes {
+        MemoryLevel::Notes
+    } else {
+        MemoryLevel::Remember
+    };
     Runner::builder(Store::postgres(pool.clone()), Budgeted, model)
         .config(RunnerConfig {
             sweep_every: Duration::from_millis(50),
             ..RunnerConfig::default()
         })
+        .memory(HashMap::from([("assistant".to_owned(), memory)]))
         .build()
 }
 
@@ -353,4 +364,40 @@ async fn a_failing_compaction_backs_off_instead_of_retrying_every_turn(pool: PgP
         .await
         .unwrap();
     assert_eq!(checkpoints, 0);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn with_notes_every_checkpoint_carries_them_word_for_word(pool: PgPool) {
+    let store = Store::postgres(pool.clone());
+    let runner = runner(
+        &pool,
+        Chatty {
+            takes_notes: true,
+            ..Chatty::default()
+        },
+    );
+    converse(&store, &runner, 30).await;
+
+    let compactions = *runner.model().compactions.lock().unwrap();
+    assert!(
+        compactions >= 3,
+        "expected several compactions, saw {compactions}"
+    );
+    let notes = store.notes("assistant", "k").await.unwrap();
+    let facts: Vec<String> = (1..=compactions)
+        .map(|compaction| format!("Flushed fact {compaction}"))
+        .collect();
+    assert_eq!(notes.notes, facts);
+
+    let summaries: Vec<String> =
+        sqlx::query_scalar("select summary from checkpoints order by through_seq")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    for (seen, summary) in summaries.iter().enumerate() {
+        let notes = &summary[summary.find("<notes>").unwrap()..];
+        for fact in &facts[..=seen] {
+            assert!(notes.contains(&format!("- {fact}\n")), "{summary}");
+        }
+    }
 }

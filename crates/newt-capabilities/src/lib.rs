@@ -1,9 +1,10 @@
 //! What an agent can do beyond newt's turn: read workspace pages
-//! ([`workspace::Pages`]), load skills ([`skills::Skills`]) and remember facts
-//! ([`memory::Memory`]). Each is a [`Capability`](newt_core::capability::Capability)
+//! ([`workspace::Pages`]), load skills ([`skills::Skills`]), remember facts
+//! ([`memory::Memory`]) and keep notes on a person ([`notes::NotesTool`]). Each is a [`Capability`](newt_core::capability::Capability)
 //! built for one turn; leave one out and the agent has no trace of it.
 
 pub mod memory;
+pub mod notes;
 pub mod skills;
 pub mod workspace;
 
