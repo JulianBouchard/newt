@@ -19,9 +19,11 @@ Make the newt that fits: `newt loadout` and the [Customize page](https://newt.ju
 
 ### Changed
 
+- **1.5 to 2 times the turns a second on the same machine**, from the changes below. At 1,000 busy sessions on 2 CPUs, with a model sped up 1,000 times, `embedded` with `relaxed`, the recommended store, went from 117 to 218 turns a second at 8.4 ms of CPU a turn instead of 14.1, and a turn starts 28 ms after its event at the median instead of 2 s. redb `relaxed` went from 157 to 258, `embedded` `full` from 106 to 217. The container's peak memory grew by 130 to 345 MiB in the same runs, and redb with a journal starts turns later when saturated (186 ms instead of 39 with `relaxed`, 370 instead of 101 with `full`), though they end sooner. Every store and setting is in `docs/storage.md`.
+- **The embedded stores do less on their writer thread**: a turn's work is read from a snapshot and its journal is encoded before the write is queued.
 - **newt runs on jemalloc**, except on Windows. A busy newt builds and drops whole prompts on many threads at once, and the system's allocator spent about a quarter of newt's CPU per turn on that.
   - **Library users:** `newt::Allocator`, for a binary of your own; `newt build` sets it. It needs a newt of 2.9.0 or later under `--newt`.
-- **Busy sessions share Postgres statements.** Journal writes, live frames and the WAL flush before a durable call each took a connection and a round trip per session. Now those that wait at the same time go in one statement, at most two of a kind at once. Each session's part is checked against its lease on its own, and a turn still waits for its own journal as before.
+- **Busy sessions share Postgres statements.** Journal writes, live frames and the WAL flush before a durable call each took a connection and a round trip per session. Now those that wait at the same time go in one statement, at most two of a kind at once. Each session's journal entries are checked against its own lease, and a turn still waits for its own journal as before.
   - **Library users:** `PgStore::new` has to run inside a tokio runtime.
 - **Request bodies are written straight from the prompt.** newt copied every message into a JSON tree first, and once more for each fingerprint. The JSON is the same but for the order of its keys; the fingerprints are the same.
 - **A compaction reuses the cached prompt of an agent with `require_end_turn`.** It described `end_turn` differently than the turns before it, so the provider read the whole prompt again.

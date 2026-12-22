@@ -141,7 +141,7 @@ Where each field goes:
 
   The same message names any extra server that could not be reached (2.1). If there is nothing to say, no message is added.
 - `constraints` are text the model reads. They do not block a tool call. Enforce any constraint that must hold in your tool handlers as well.
-- `model`, `effort` and `first_call_effort` replace the declared values for every model call of this turn, and for the compaction that runs right after it, and for nothing else: the next turn starts from the declared settings again unless its `newt/turn` result says otherwise. A different model is a prompt cache miss for that turn and for the next one on the usual model, so use it for turns that are worth it.
+- `model`, `effort` and `first_call_effort` replace the declared values for every model call of this turn, and for the compaction and the review of the notes (`memory = "notes+"`) that may run right after it, and for nothing else: the next turn starts from the declared settings again unless its `newt/turn` result says otherwise. A different model is a prompt cache miss for that turn and for the next one on the usual model, so use it for turns that are worth it.
 - `reset` is described in 1.3.1.
 
 Later in the turn, a resource read (1.4) and a tool result (2.4 `newt/state_patch`) can change the state with a JSON merge patch (RFC 7396): objects merge key by key, `null` removes a key, anything else replaces. Patches touch only the keys they name, so a page read and a tool call running at the same time do not overwrite each other. The state the turn ends with is saved at commit, and only if `newt/turn`'s `state` or a patch changed it. A patch is lost when:
