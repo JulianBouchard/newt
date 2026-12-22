@@ -1,12 +1,13 @@
 # Storage
 
-newt keeps each session's inbox, lease, turn journal, history, checkpoints and live feed in one store. Everything that reads or writes them goes through the `Storage` trait in `newt_server::store`; the runner and the HTTP API hold a `Store`, a cloneable handle on any backend. Three backends ship:
+newt keeps each session's inbox, lease, turn journal, history, checkpoints and live feed in one store. Everything that reads or writes them goes through the `Storage` trait in `newt_server::store`; the runner and the HTTP API hold a `Store`, a cloneable handle on any backend. Four backends ship:
 
 | Backend | `[database]` | Build | Processes |
 |---|---|---|---|
 | Postgres (`store::postgres`) | `url_env = "..."` or `embedded = "dir"` | default | any number sharing one database |
-| redb (`store::kv::redb`) | `redb = "path/newt.redb"` | `--features redb` | one |
+| redb (`store::kv::redb`) | `redb = "path/newt.redb"` | in the released newt; `--features redb` | one |
 | sled (`store::kv::sled`) | `sled = "path/newt.sled"` | `--features sled` | one |
+| Memory (`store::kv::memory`) | `memory = true` | default | one |
 
 ## The trait
 

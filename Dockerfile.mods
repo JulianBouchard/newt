@@ -3,7 +3,7 @@
 # with no checkout:
 #   docker build -f Dockerfile.mods -t my-newt \
 #     --build-arg MODS="newt-mod-clock=git:https://github.com/you/newt-mod-clock#v0.1.0" \
-#     https://github.com/JulianBouchard/newt.git#v2.8.0
+#     https://github.com/JulianBouchard/newt.git#v2.9.0
 # FEATURES adds newt's own, such as "redb,sled".
 FROM rust:1-bookworm AS build
 ARG MODS

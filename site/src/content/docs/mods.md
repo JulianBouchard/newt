@@ -9,10 +9,10 @@ A mod is for what lives inside newt's process: what the model sees each turn, wh
 
 ## Build a newt with mods
 
-`newt build` makes a newt with the mods you name:
+[Customize your newt](../customize/) writes the build line and the `server.toml` for the parts you choose. By hand, `newt build` makes a newt with the mods you name:
 
 ```sh
-newt build newt-mod-clock=git:https://github.com/JulianBouchard/newt#v2.8.0
+newt build newt-mod-clock=git:https://github.com/JulianBouchard/newt#v2.9.0
 ```
 
 It writes a small Cargo project in `.newt-build`, builds it with cargo and copies the binary to `./newt`. You need Rust on the machine; the newt it makes runs anywhere the stock one does.
@@ -21,15 +21,18 @@ It writes a small Cargo project in `.newt-build`, builds it with cargo and copie
 |---|---|
 | `NAME=git:URL#TAG` | A mod from a git repository, at a tag. A commit id works in place of the tag. |
 | `NAME=path:DIR` | A mod on this machine, while you write one. |
-| `--features redb,sled` | newt's own optional stores, as in the stock build. |
+| `--features redb,sled` | newt's own optional stores. A released newt has redb; one you build has the ones you name, with or without mods. |
 | `--out PATH` | Where the binary goes. `./newt` by default. |
-| `--newt SOURCE` | Which newt to build on, in the same forms as a mod. By default, the release of the `newt` you run. |
+| `--newt SOURCE` | Which newt to build on, in the same forms as a mod. 2.9.0 or later. By default, the release of the `newt` you run. |
 
-Every mod builds against the one newt you build on, whichever release its own `Cargo.toml` names, so a mod made for 2.8.0 builds into 2.8.3 without a new release of the mod. The project starts from newt's own `Cargo.lock`, so everything newt uses is the version newt was released and tested with; only what the mods add on top is resolved fresh. Building again with the same mods takes seconds.
+Every mod builds against the one newt you build on, whichever release its own `Cargo.toml` names, so a mod made for 2.9.0 builds into 2.9.3 without a new release of the mod. The project starts from newt's own `Cargo.lock`, so everything newt uses is the version newt was released and tested with; only what the mods add on top is resolved fresh. Building again with the same mods takes seconds.
 
 The `main` it writes is newt with each mod, in the order you named them:
 
 ```rust title=".newt-build/main.rs"
+#[global_allocator]
+static ALLOCATOR: newt::Allocator = newt::Allocator;
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     newt::app::Newt::from_env()?
@@ -45,8 +48,8 @@ async fn main() -> anyhow::Result<()> {
 
 ```sh
 docker build -f Dockerfile.mods -t my-newt \
-  --build-arg MODS="newt-mod-clock=git:https://github.com/JulianBouchard/newt#v2.8.0" \
-  https://github.com/JulianBouchard/newt.git#v2.8.0
+  --build-arg MODS="newt-mod-clock=git:https://github.com/JulianBouchard/newt#v2.9.0" \
+  https://github.com/JulianBouchard/newt.git#v2.9.0
 ```
 
 `MODS` takes what `newt build` takes. The image runs like the stock one, with `server.toml` at `/etc/newt/server.toml`.

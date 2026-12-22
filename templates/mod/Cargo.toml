@@ -7,7 +7,7 @@ license = "Apache-2.0 OR MIT"
 
 [dependencies]
 anyhow = "1"
-newt = { git = "https://github.com/JulianBouchard/newt", tag = "v2.8.0", default-features = false }
+newt = { git = "https://github.com/JulianBouchard/newt", tag = "v2.9.0", default-features = false }
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
