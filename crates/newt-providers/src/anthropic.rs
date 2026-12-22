@@ -1,5 +1,5 @@
-use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::sse::SseEvent;
 use crate::{Decoded, Emitter, decode};
@@ -7,104 +7,172 @@ use newt_core::message::{Message, Part, Reasoning, Role, ToolCall};
 use newt_core::prompt::{Effort, ModelRequest};
 use newt_core::provider::{ProviderError, StopReason, Usage, tool_arguments};
 
-pub(super) fn request_body(request: &ModelRequest<'_>) -> Value {
-    let prompt = request.prompt;
-    let cached = [prompt.last_history_index(), prompt.last_message_index()];
-    let messages: Vec<Value> = prompt
-        .messages()
-        .enumerate()
-        .filter_map(|(index, message)| message_json(message, cached.contains(&Some(index))))
-        .collect();
-    let mut tools: Vec<Value> = prompt
-        .tools
-        .iter()
-        .map(|tool| {
-            json!({
-                "name": tool.name,
-                "description": tool.description,
-                "input_schema": tool.input_schema,
-            })
-        })
-        .collect();
-    if let Some(last) = tools.last_mut() {
-        mark_cached(last);
-    }
-
-    let mut body = Map::new();
-    body.insert("model".into(), json!(request.model));
-    body.insert("max_tokens".into(), json!(request.max_output_tokens));
-    body.insert("stream".into(), json!(true));
-    if !prompt.system.is_empty() {
-        body.insert(
-            "system".into(),
-            json!([{ "type": "text", "text": prompt.system, "cache_control": { "type": "ephemeral" } }]),
-        );
-    }
-    body.insert("messages".into(), Value::Array(messages));
-    if !tools.is_empty() {
-        body.insert("tools".into(), Value::Array(tools));
-    }
-    if let Some(effort) = request.effort {
-        let effort = match effort {
-            Effort::Low => "low",
-            Effort::Medium => "medium",
-            Effort::High => "high",
-        };
-        body.insert("output_config".into(), json!({ "effort": effort }));
-    }
-    Value::Object(body)
+/// The request body, borrowed from the prompt and written straight to JSON:
+/// a turn sends its whole prompt again on every call.
+#[derive(Serialize)]
+pub(super) struct Body<'a> {
+    model: &'a str,
+    max_tokens: u32,
+    stream: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    system: Option<[ContentBlock<'a>; 1]>,
+    messages: Vec<ApiMessage<'a>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tools: Vec<Tool<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    output_config: Option<OutputConfig>,
 }
 
-fn message_json(message: &Message, cached: bool) -> Option<Value> {
-    let mut blocks: Vec<Value> = message.parts.iter().filter_map(part_json).collect();
+#[derive(Serialize)]
+struct OutputConfig {
+    effort: Effort,
+}
+
+#[derive(Serialize)]
+struct Tool<'a> {
+    name: &'a str,
+    description: &'a str,
+    input_schema: &'a Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cache_control: Option<CacheControl>,
+}
+
+#[derive(Serialize)]
+struct ApiMessage<'a> {
+    role: Role,
+    content: Vec<ContentBlock<'a>>,
+}
+
+#[derive(Serialize)]
+struct ContentBlock<'a> {
+    #[serde(flatten)]
+    content: Content<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cache_control: Option<CacheControl>,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum Content<'a> {
+    Text {
+        text: &'a str,
+    },
+    ToolUse {
+        id: &'a str,
+        name: &'a str,
+        input: &'a Value,
+    },
+    ToolResult {
+        tool_use_id: &'a str,
+        content: &'a str,
+        is_error: bool,
+    },
+    Thinking {
+        thinking: &'a str,
+        signature: &'a str,
+    },
+    RedactedThinking {
+        data: &'a str,
+    },
+}
+
+/// Marks the end of a prefix the provider should cache.
+#[derive(Clone, Copy, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum CacheControl {
+    Ephemeral,
+}
+
+impl<'a> Body<'a> {
+    pub(super) fn of(request: &ModelRequest<'a>) -> Self {
+        let prompt = request.prompt;
+        let cached = [prompt.last_history_index(), prompt.last_message_index()];
+        let mut tools: Vec<Tool<'a>> = prompt
+            .tools
+            .iter()
+            .map(|tool| Tool {
+                name: &tool.name,
+                description: &tool.description,
+                input_schema: &tool.input_schema,
+                cache_control: None,
+            })
+            .collect();
+        if let Some(last) = tools.last_mut() {
+            last.cache_control = Some(CacheControl::Ephemeral);
+        }
+        Self {
+            model: request.model,
+            max_tokens: request.max_output_tokens,
+            stream: true,
+            system: (!prompt.system.is_empty()).then_some([ContentBlock {
+                content: Content::Text {
+                    text: prompt.system,
+                },
+                cache_control: Some(CacheControl::Ephemeral),
+            }]),
+            messages: prompt
+                .messages()
+                .enumerate()
+                .filter_map(|(index, message)| api_message(message, cached.contains(&Some(index))))
+                .collect(),
+            tools,
+            output_config: request.effort.map(|effort| OutputConfig { effort }),
+        }
+    }
+}
+
+fn api_message(message: &Message, cached: bool) -> Option<ApiMessage<'_>> {
+    let mut content: Vec<ContentBlock<'_>> = message
+        .parts
+        .iter()
+        .filter_map(content_of)
+        .map(|content| ContentBlock {
+            content,
+            cache_control: None,
+        })
+        .collect();
     if cached
-        && let Some(last) = blocks.iter_mut().rev().find(|block| {
+        && let Some(last) = content.iter_mut().rev().find(|block| {
             !matches!(
-                block["type"].as_str(),
-                Some("thinking" | "redacted_thinking")
+                block.content,
+                Content::Thinking { .. } | Content::RedactedThinking { .. }
             )
         })
     {
-        mark_cached(last);
+        last.cache_control = Some(CacheControl::Ephemeral);
     }
-    if blocks.is_empty() {
-        return None;
-    }
-    let role = match message.role {
-        Role::User => "user",
-        Role::Assistant => "assistant",
-    };
-    Some(json!({ "role": role, "content": blocks }))
-}
-
-fn part_json(part: &Part) -> Option<Value> {
-    Some(match part {
-        Part::Text { text } if text.is_empty() => return None,
-        Part::Text { text } => json!({ "type": "text", "text": text }),
-        Part::ToolCall(call) => {
-            json!({ "type": "tool_use", "id": call.id, "name": call.name, "input": call.arguments })
-        }
-        Part::ToolResult(result) => json!({
-            "type": "tool_result",
-            "tool_use_id": result.call_id,
-            "content": result.content,
-            "is_error": result.is_error,
-        }),
-        Part::Reasoning(Reasoning::AnthropicThinking {
-            thinking,
-            signature,
-        }) => json!({ "type": "thinking", "thinking": thinking, "signature": signature }),
-        Part::Reasoning(Reasoning::AnthropicRedacted { data }) => {
-            json!({ "type": "redacted_thinking", "data": data })
-        }
-        Part::Reasoning(Reasoning::OpenaiReasoning { .. }) => return None,
+    (!content.is_empty()).then_some(ApiMessage {
+        role: message.role,
+        content,
     })
 }
 
-fn mark_cached(block: &mut Value) {
-    if let Some(object) = block.as_object_mut() {
-        object.insert("cache_control".into(), json!({ "type": "ephemeral" }));
-    }
+fn content_of(part: &Part) -> Option<Content<'_>> {
+    Some(match part {
+        Part::Text { text } if text.is_empty() => return None,
+        Part::Text { text } => Content::Text { text },
+        Part::ToolCall(call) => Content::ToolUse {
+            id: &call.id,
+            name: &call.name,
+            input: &call.arguments,
+        },
+        Part::ToolResult(result) => Content::ToolResult {
+            tool_use_id: &result.call_id,
+            content: &result.content,
+            is_error: result.is_error,
+        },
+        Part::Reasoning(Reasoning::AnthropicThinking {
+            thinking,
+            signature,
+        }) => Content::Thinking {
+            thinking,
+            signature,
+        },
+        Part::Reasoning(Reasoning::AnthropicRedacted { data }) => {
+            Content::RedactedThinking { data }
+        }
+        Part::Reasoning(Reasoning::OpenaiReasoning { .. }) => return None,
+    })
 }
 
 #[derive(Debug, Deserialize)]

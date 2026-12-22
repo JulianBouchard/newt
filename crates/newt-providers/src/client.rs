@@ -2,7 +2,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use reqwest::header::HeaderMap;
+use reqwest::header::{CONTENT_TYPE, HeaderMap};
 use tokio_util::sync::CancellationToken;
 
 use crate::Protocol;
@@ -125,25 +125,29 @@ impl Model for ProviderClient {
         cancel: &CancellationToken,
         on_event: &mut (dyn FnMut(StreamEvent) + Send),
     ) -> Result<ModelResponse, ProviderError> {
-        let (url, body) = match self.protocol {
+        let (path, body) = match self.protocol {
             Protocol::AnthropicMessages => (
-                format!("{}/v1/messages", self.base_url),
-                anthropic::request_body(request),
+                "/v1/messages",
+                serde_json::to_vec(&anthropic::Body::of(request)),
             ),
             Protocol::OpenaiResponses => (
-                format!("{}/responses", self.base_url),
-                openai::request_body(request, self.replay_reasoning),
+                "/responses",
+                serde_json::to_vec(&openai::Body::of(request, self.replay_reasoning)),
             ),
             Protocol::OpenaiChat => (
-                format!("{}/chat/completions", self.base_url),
-                chat::request_body(request),
+                "/chat/completions",
+                serde_json::to_vec(&chat::Body::of(request)),
             ),
         };
+        let body = body.map_err(|error| ProviderError::Http(Box::new(error)))?;
         let capture = match &self.capture {
             Some(capture) => Some(capture.begin(&body).await.map_err(ProviderError::Capture)?),
             None => None,
         };
-        let mut http = self.authorize(self.http.post(url)).json(&body);
+        let mut http = self
+            .authorize(self.http.post(format!("{}{path}", self.base_url)))
+            .header(CONTENT_TYPE, "application/json")
+            .body(body);
         if self.protocol == Protocol::AnthropicMessages {
             http = http.header("anthropic-version", "2023-06-01");
         }

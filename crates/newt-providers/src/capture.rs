@@ -25,10 +25,11 @@ impl Capture {
         }
     }
 
-    pub(super) async fn begin(&self, body: &Value) -> std::io::Result<CaptureStream> {
+    pub(super) async fn begin(&self, body: &[u8]) -> std::io::Result<CaptureStream> {
         let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
         tokio::fs::create_dir_all(&self.dir).await?;
-        let request = serde_json::to_vec_pretty(body).map_err(std::io::Error::other)?;
+        let body: Value = serde_json::from_slice(body)?;
+        let request = serde_json::to_vec_pretty(&body)?;
         tokio::fs::write(
             self.dir.join(format!("{sequence:04}-request.json")),
             request,

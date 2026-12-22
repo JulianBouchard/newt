@@ -1,10 +1,11 @@
 //! The Chat Completions protocol, which most hosts besides the first-party
 //! APIs speak: vLLM, Ollama, Together, Groq and others.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::sse::SseEvent;
 use crate::{Decoded, Emitter, decode};
@@ -14,88 +15,148 @@ use newt_core::provider::{ProviderError, StopReason, Usage, tool_arguments};
 
 const DONE: &str = "[DONE]";
 
-pub(super) fn request_body(request: &ModelRequest<'_>) -> Value {
-    let prompt = request.prompt;
-    let mut messages = vec![json!({ "role": "system", "content": prompt.system })];
-    messages.extend(prompt.messages().flat_map(messages_of));
-    let mut body = Map::new();
-    body.insert("model".into(), json!(request.model));
-    body.insert("stream".into(), json!(true));
-    body.insert("stream_options".into(), json!({ "include_usage": true }));
-    body.insert("messages".into(), Value::Array(messages));
-    body.insert("max_tokens".into(), json!(request.max_output_tokens));
-    if !prompt.tools.is_empty() {
-        let tools: Vec<Value> = prompt
-            .tools
-            .iter()
-            .map(|tool| {
-                json!({
-                    "type": "function",
-                    "function": {
-                        "name": tool.name,
-                        "description": tool.description,
-                        "parameters": tool.input_schema,
-                    },
+/// The request body, borrowed from the prompt and written straight to JSON:
+/// a turn sends its whole prompt again on every call.
+#[derive(Serialize)]
+pub(super) struct Body<'a> {
+    model: &'a str,
+    stream: bool,
+    stream_options: StreamOptions,
+    messages: Vec<ChatMessage<'a>>,
+    max_tokens: u32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tools: Vec<Function<ToolSpecification<'a>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<Effort>,
+}
+
+#[derive(Serialize)]
+struct StreamOptions {
+    include_usage: bool,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "role", rename_all = "snake_case")]
+enum ChatMessage<'a> {
+    System {
+        content: &'a str,
+    },
+    User {
+        content: String,
+    },
+    Assistant {
+        content: Option<String>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        tool_calls: Vec<Call<'a>>,
+    },
+    Tool {
+        tool_call_id: &'a str,
+        content: Cow<'a, str>,
+    },
+}
+
+#[derive(Serialize)]
+struct Call<'a> {
+    id: &'a str,
+    #[serde(flatten)]
+    function: Function<CalledFunction<'a>>,
+}
+
+#[derive(Serialize)]
+struct Function<T> {
+    r#type: &'static str,
+    function: T,
+}
+
+impl<T> Function<T> {
+    fn new(function: T) -> Self {
+        Self {
+            r#type: "function",
+            function,
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct CalledFunction<'a> {
+    name: &'a str,
+    #[serde(serialize_with = "crate::json_text")]
+    arguments: &'a Value,
+}
+
+#[derive(Serialize)]
+struct ToolSpecification<'a> {
+    name: &'a str,
+    description: &'a str,
+    parameters: &'a Value,
+}
+
+impl<'a> Body<'a> {
+    pub(super) fn of(request: &ModelRequest<'a>) -> Self {
+        let prompt = request.prompt;
+        let mut messages = vec![ChatMessage::System {
+            content: prompt.system,
+        }];
+        for message in prompt.messages() {
+            push_messages(&mut messages, message);
+        }
+        Self {
+            model: request.model,
+            stream: true,
+            stream_options: StreamOptions {
+                include_usage: true,
+            },
+            messages,
+            max_tokens: request.max_output_tokens,
+            tools: prompt
+                .tools
+                .iter()
+                .map(|tool| {
+                    Function::new(ToolSpecification {
+                        name: &tool.name,
+                        description: &tool.description,
+                        parameters: &tool.input_schema,
+                    })
                 })
-            })
-            .collect();
-        body.insert("tools".into(), Value::Array(tools));
+                .collect(),
+            reasoning_effort: request.effort,
+        }
     }
-    if let Some(effort) = request.effort {
-        let effort = match effort {
-            Effort::Low => "low",
-            Effort::Medium => "medium",
-            Effort::High => "high",
-        };
-        body.insert("reasoning_effort".into(), json!(effort));
-    }
-    Value::Object(body)
 }
 
 /// One newt message as chat messages: tool results become `tool` messages
 /// right after the assistant message that called them, and reasoning, which
 /// the protocol cannot carry back, is left out.
-fn messages_of(message: &Message) -> Vec<Value> {
+fn push_messages<'a>(messages: &mut Vec<ChatMessage<'a>>, message: &'a Message) {
     let mut texts = Vec::new();
-    let mut calls = Vec::new();
-    let mut out = Vec::new();
+    let mut tool_calls = Vec::new();
     for part in &message.parts {
         match part {
             Part::Text { text } if !text.is_empty() => texts.push(text.as_str()),
-            Part::ToolCall(call) => calls.push(json!({
-                "id": call.id,
-                "type": "function",
-                "function": { "name": call.name, "arguments": call.arguments.to_string() },
-            })),
-            Part::ToolResult(result) => out.push(json!({
-                "role": "tool",
-                "tool_call_id": result.call_id,
-                "content": if result.is_error {
-                    format!("Error: {}", result.content)
-                } else {
-                    result.content.clone()
-                },
-            })),
+            Part::ToolCall(call) => tool_calls.push(Call {
+                id: &call.id,
+                function: Function::new(CalledFunction {
+                    name: &call.name,
+                    arguments: &call.arguments,
+                }),
+            }),
+            Part::ToolResult(result) => messages.push(ChatMessage::Tool {
+                tool_call_id: &result.call_id,
+                content: crate::result_text(result),
+            }),
             Part::Text { .. } | Part::Reasoning(_) => {}
         }
     }
-    let text = texts.join("\n\n");
-    match message.role {
-        Role::User if !text.is_empty() => out.push(json!({ "role": "user", "content": text })),
-        Role::User => {}
-        Role::Assistant if text.is_empty() && calls.is_empty() => {}
-        Role::Assistant => {
-            let mut assistant = json!({
-                "role": "assistant",
-                "content": if text.is_empty() { Value::Null } else { Value::from(text) },
-            });
-            if !calls.is_empty() {
-                assistant["tool_calls"] = Value::Array(calls);
-            }
-            out.push(assistant);
-        }
+    let text = (!texts.is_empty()).then(|| texts.join("\n\n"));
+    match (message.role, text) {
+        (Role::User, Some(content)) => messages.push(ChatMessage::User { content }),
+        (Role::User, None) => {}
+        (Role::Assistant, None) if tool_calls.is_empty() => {}
+        (Role::Assistant, content) => messages.push(ChatMessage::Assistant {
+            content,
+            tool_calls,
+        }),
     }
-    out
 }
 
 #[derive(Debug, Deserialize)]

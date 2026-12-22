@@ -1,7 +1,8 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 
-use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::sse::SseEvent;
 use crate::{Decoded, Emitter, decode};
@@ -9,93 +10,146 @@ use newt_core::message::{Message, Part, Reasoning, Role, ToolCall};
 use newt_core::prompt::{Effort, ModelRequest};
 use newt_core::provider::{ProviderError, StopReason, Usage, tool_arguments};
 
-pub(super) fn request_body(request: &ModelRequest<'_>, replay_reasoning: bool) -> Value {
-    let prompt = request.prompt;
-    let input: Vec<Value> = prompt
-        .messages()
-        .flat_map(|message| message_items(message, replay_reasoning))
-        .collect();
-    let mut body = Map::new();
-    body.insert("model".into(), json!(request.model));
-    body.insert("stream".into(), json!(true));
-    body.insert("store".into(), json!(false));
-    body.insert("instructions".into(), json!(prompt.system));
-    body.insert("input".into(), Value::Array(input));
-    body.insert("max_output_tokens".into(), json!(request.max_output_tokens));
-    body.insert("prompt_cache_key".into(), json!(request.cache_key));
-    if !prompt.tools.is_empty() {
-        let tools: Vec<Value> = prompt
-            .tools
-            .iter()
-            .map(|tool| {
-                json!({
-                    "type": "function",
-                    "name": tool.name,
-                    "description": tool.description,
-                    "parameters": tool.input_schema,
-                    "strict": false,
-                })
-            })
-            .collect();
-        body.insert("tools".into(), Value::Array(tools));
-        body.insert("parallel_tool_calls".into(), json!(true));
-    }
-    if let Some(effort) = request.effort {
-        let effort = match effort {
-            Effort::Low => "low",
-            Effort::Medium => "medium",
-            Effort::High => "high",
-        };
-        body.insert("reasoning".into(), json!({ "effort": effort }));
-        if replay_reasoning {
-            body.insert("include".into(), json!(["reasoning.encrypted_content"]));
-        }
-    }
-    Value::Object(body)
+/// The request body, borrowed from the prompt and written straight to JSON:
+/// a turn sends its whole prompt again on every call.
+#[derive(Serialize)]
+pub(super) struct Body<'a> {
+    model: &'a str,
+    stream: bool,
+    store: bool,
+    instructions: &'a str,
+    input: Vec<Item<'a>>,
+    max_output_tokens: u32,
+    prompt_cache_key: &'a str,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tools: Vec<Tool<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parallel_tool_calls: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning: Option<ReasoningSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    include: Option<[&'static str; 1]>,
 }
 
-fn message_items(message: &Message, replay_reasoning: bool) -> Vec<Value> {
-    let mut items = Vec::new();
+#[derive(Serialize)]
+struct Tool<'a> {
+    r#type: &'static str,
+    name: &'a str,
+    description: &'a str,
+    parameters: &'a Value,
+    strict: bool,
+}
+
+#[derive(Serialize)]
+struct ReasoningSettings {
+    effort: Effort,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Item<'a> {
+    User {
+        role: Role,
+        content: Vec<InputText<'a>>,
+    },
+    Assistant {
+        role: Role,
+        content: &'a str,
+    },
+    Call {
+        r#type: &'static str,
+        call_id: &'a str,
+        name: &'a str,
+        #[serde(serialize_with = "crate::json_text")]
+        arguments: &'a Value,
+    },
+    CallOutput {
+        r#type: &'static str,
+        call_id: &'a str,
+        output: Cow<'a, str>,
+    },
+    Reasoning(&'a Value),
+}
+
+#[derive(Serialize)]
+struct InputText<'a> {
+    r#type: &'static str,
+    text: &'a str,
+}
+
+impl<'a> Body<'a> {
+    pub(super) fn of(request: &ModelRequest<'a>, replay_reasoning: bool) -> Self {
+        let prompt = request.prompt;
+        let mut input = Vec::new();
+        for message in prompt.messages() {
+            push_items(&mut input, message, replay_reasoning);
+        }
+        let tools: Vec<Tool<'a>> = prompt
+            .tools
+            .iter()
+            .map(|tool| Tool {
+                r#type: "function",
+                name: &tool.name,
+                description: &tool.description,
+                parameters: &tool.input_schema,
+                strict: false,
+            })
+            .collect();
+        Self {
+            model: request.model,
+            stream: true,
+            store: false,
+            instructions: prompt.system,
+            input,
+            max_output_tokens: request.max_output_tokens,
+            prompt_cache_key: request.cache_key,
+            parallel_tool_calls: (!tools.is_empty()).then_some(true),
+            tools,
+            reasoning: request.effort.map(|effort| ReasoningSettings { effort }),
+            include: (request.effort.is_some() && replay_reasoning)
+                .then_some(["reasoning.encrypted_content"]),
+        }
+    }
+}
+
+fn push_items<'a>(items: &mut Vec<Item<'a>>, message: &'a Message, replay_reasoning: bool) {
     let mut user_text = Vec::new();
     for part in &message.parts {
         match (message.role, part) {
             (_, Part::Text { text }) if text.is_empty() => {}
-            (Role::User, Part::Text { text }) => {
-                user_text.push(json!({ "type": "input_text", "text": text }));
-            }
-            (Role::User, Part::ToolResult(result)) => {
-                let output = if result.is_error {
-                    format!("Error: {}", result.content)
-                } else {
-                    result.content.clone()
-                };
-                items.push(json!({
-                    "type": "function_call_output",
-                    "call_id": result.call_id,
-                    "output": output,
-                }));
-            }
-            (Role::Assistant, Part::Text { text }) => {
-                items.push(json!({ "role": "assistant", "content": text }));
-            }
-            (Role::Assistant, Part::ToolCall(call)) => items.push(json!({
-                "type": "function_call",
-                "call_id": call.id,
-                "name": call.name,
-                "arguments": call.arguments.to_string(),
-            })),
+            (Role::User, Part::Text { text }) => user_text.push(InputText {
+                r#type: "input_text",
+                text,
+            }),
+            (Role::User, Part::ToolResult(result)) => items.push(Item::CallOutput {
+                r#type: "function_call_output",
+                call_id: &result.call_id,
+                output: crate::result_text(result),
+            }),
+            (Role::Assistant, Part::Text { text }) => items.push(Item::Assistant {
+                role: Role::Assistant,
+                content: text,
+            }),
+            (Role::Assistant, Part::ToolCall(call)) => items.push(Item::Call {
+                r#type: "function_call",
+                call_id: &call.id,
+                name: &call.name,
+                arguments: &call.arguments,
+            }),
             (Role::Assistant, Part::Reasoning(Reasoning::OpenaiReasoning { item }))
                 if replay_reasoning =>
             {
-                items.push(item.clone());
+                items.push(Item::Reasoning(item));
             }
             _ => {}
         }
     }
     if !user_text.is_empty() {
-        items.push(json!({ "role": "user", "content": user_text }));
+        items.push(Item::User {
+            role: Role::User,
+            content: user_text,
+        });
     }
-    items
 }
 
 #[derive(Debug, Deserialize)]
