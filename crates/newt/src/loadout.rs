@@ -143,7 +143,10 @@ impl Catalogue {
             }
             writeln!(out)?;
         }
-        writeln!(out, "--mod  Parts that go on top, any number of them.")?;
+        writeln!(
+            out,
+            "--mod  Extras you build into newt. Pick as many as you like."
+        )?;
         for part in &self.mods {
             writeln!(out, "    {:<10} {}", part.id, part.about)?;
         }
@@ -461,7 +464,7 @@ mod tests {
             String::from_utf8(written).unwrap()
         };
 
-        assert!(read("--backpack memory").contains("Everything gone"));
+        assert!(read("--backpack memory").contains("Loses everything"));
         assert!(read("--backpack postgres").contains("░ not measured"));
         assert!(read("--brain notes+").contains("███ Notes, search and review"));
     }

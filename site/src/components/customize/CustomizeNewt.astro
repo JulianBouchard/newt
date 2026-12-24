@@ -22,7 +22,7 @@ const data = JSON.stringify(catalogue, (key, value) => (["about", "spec"].includ
 
 <newt-workshop class="workshop not-content">
   <noscript>
-    <p>Without JavaScript the picture follows your choices, and the <code>server.toml</code> and commands stay those of the default newt. <code>newt loadout</code> writes the others.</p>
+    <p>Without JavaScript the drawing still follows your choices, but the <code>server.toml</code> and the commands only show the default newt. Run <code>newt loadout</code> to get yours.</p>
   </noscript>
   <div class="bench">
     <div class="picture">
@@ -30,7 +30,7 @@ const data = JSON.stringify(catalogue, (key, value) => (["about", "spec"].includ
       <StatPanel catalogue={catalogue} loadout={loadout} />
       <p class="verdict">
         <span role="status">{verdict(catalogue, loadout).text}</span>{" "}
-        <a href="#server-toml">Take it home</a>
+        <a href="#server-toml">Get your server.toml</a>
       </p>
     </div>
     <PartPicker catalogue={catalogue} />

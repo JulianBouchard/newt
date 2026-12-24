@@ -8,7 +8,7 @@ interface Props {
 const { slot, mod } = Astro.props.catalogue;
 const groups = [
   ...slot.map(({ id, title, about, part, default: chosen }) => ({ id, title, about, part, chosen, type: "radio" as const })),
-  { id: "mods", title: "Mods", about: "Parts that go on top, any number of them.", part: mod, chosen: undefined, type: "checkbox" as const },
+  { id: "mods", title: "Mods", about: "Extras you build into newt. Pick as many as you like.", part: mod, chosen: undefined, type: "checkbox" as const },
 ];
 ---
 

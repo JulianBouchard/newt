@@ -34,7 +34,7 @@ const { catalogue, loadout } = Astro.props;
       </div>
       <button type="button" data-copy="commands">Copy</button>
     </Fragment>
-    <p>In the folder with <code>server.toml</code>, with your agent core running at its <code>mcp</code> address:</p>
+    <p>Save <code>server.toml</code> in a folder and start your agent core at the <code>mcp</code> address in it. Then run this in the same folder:</p>
     {
       TARGETS.map(({ id, title }) => (
         <pre data-target={id} tabindex="0" aria-label={`Commands for ${title}`}><code data-output={id}>{runCommands(catalogue, loadout, id)}</code></pre>

@@ -102,7 +102,7 @@ export function readings({ stat }: Catalogue, loadout: Loadout): Reading[] {
   return stat.map(({ id, max, unit, less_is_better, value }) => {
     const found = value.find(({ parts }) => holds(parts, loadout));
     if (!found) return { id, text: "not measured" };
-    const amount = `${found.amount.toLocaleString("en")} ${unit}${less_is_better ? ", less is better" : ""}`;
+    const amount = `${found.amount.toLocaleString("en")} ${unit}${less_is_better ? ", lower is better" : ""}`;
     return { id, share: found.amount / max, text: found.words ?? amount };
   });
 }
@@ -121,6 +121,6 @@ export function verdict(catalogue: Catalogue, loadout: Loadout): { refused: bool
   const rules = catalogue.rule.filter(({ parts }) => holds(parts, loadout));
   const refusals = rules.flatMap(({ refuse }) => refuse ?? []);
   if (refusals.length) return { refused: true, text: refusals.join(" ") };
-  const binary = buildCommand(catalogue, loadout) ? "Built from source: needs cargo and git." : "The prebuilt newt runs this one.";
+  const binary = buildCommand(catalogue, loadout) ? "You build this one yourself, with cargo and git." : "The ready-made newt runs this, nothing to build.";
   return { refused: false, text: [binary, ...rules.flatMap(({ note }) => note ?? [])].join(" ") };
 }

@@ -10,7 +10,7 @@
 # contract  contracts its CI runs: storage
 
 [clock]
-summary = "Every turn opens with the date and time, and a clock_now tool reads the clock again during a long turn."
+summary = "Tells the agent the date and time at the start of every turn. It also gets a clock_now tool to check again during a long one."
 slots = ["capability"]
 by = "newt"
 source = "https://github.com/JulianBouchard/newt/tree/main/mods/clock"
@@ -21,7 +21,7 @@ utc_offset = "+01:00"
 """
 
 [dead-letter-webhook]
-summary = "Posts each dead-lettered turn to a webhook as JSON, deciding when to give up as give_up_after does."
+summary = "When newt gives up on a turn, this posts it to your webhook as JSON, so you hear about it. You set how many tries it gets."
 slots = ["failures", "on_stop"]
 by = "newt"
 source = "https://github.com/JulianBouchard/newt/tree/main/mods/dead-letter-webhook"
@@ -33,7 +33,7 @@ give_up_after = 5
 """
 
 [postgres]
-summary = "Your own Postgres, shared by every newt instance. Durable by default."
+summary = "A Postgres you already run. Several newt instances can share it, and by default nothing is lost in a crash."
 slots = ["store"]
 by = "newt"
 builtin = true
@@ -45,7 +45,7 @@ url_env = "NEWT_DATABASE_URL"
 """
 
 [embedded-postgres]
-summary = "A Postgres newt runs itself, for one machine. The recommended store there: fast with relaxed durability, and a crash of newt loses nothing."
+summary = "newt runs its own Postgres, so there's no database to set up. The best choice on one machine."
 slots = ["store"]
 by = "newt"
 builtin = true
@@ -57,7 +57,7 @@ embedded = ".newt/postgres"
 """
 
 [redb]
-summary = "Everything in one redb file, with nothing running beside newt. Needs the redb feature: newt build --features redb."
+summary = "Everything in one file, with no database running next to newt. The released newt has it. If you build your own, add --features redb."
 slots = ["store"]
 by = "newt"
 builtin = true
@@ -69,7 +69,7 @@ redb = "newt.redb"
 """
 
 [sled]
-summary = "Everything in one sled directory, with nothing running beside newt. Needs the sled feature: newt build --features sled."
+summary = "Everything in one folder, with no database running next to newt. The released newt doesn't have it, so build your own with newt build --features sled."
 slots = ["store"]
 by = "newt"
 builtin = true
@@ -81,7 +81,7 @@ sled = "newt.sled"
 """
 
 [anthropic-messages]
-summary = "Anthropic's Messages API, with prompt caching and thinking carried between calls."
+summary = "Claude, through Anthropic's Messages API. Prompt caching works, and the model keeps its thinking between calls."
 slots = ["provider"]
 by = "newt"
 builtin = true
@@ -96,7 +96,7 @@ max_concurrent = 6
 """
 
 [openai-responses]
-summary = "OpenAI's Responses API, with encrypted reasoning replayed between calls and prompt cache keys."
+summary = "GPT, through OpenAI's Responses API. Prompt caching works, and the model keeps its reasoning between calls."
 slots = ["provider"]
 by = "newt"
 builtin = true
@@ -111,7 +111,7 @@ max_concurrent = 6
 """
 
 [openai-chat]
-summary = "Chat Completions, which vLLM, Ollama, OpenRouter and most other hosts speak."
+summary = "Anything that speaks Chat Completions, like Ollama, vLLM or OpenRouter."
 slots = ["provider"]
 by = "newt"
 builtin = true
@@ -126,21 +126,21 @@ max_concurrent = 2
 """
 
 [pages-skills-remember]
-summary = "The agent's own capabilities: pages it reads with read_file, skills it loads, and remember for facts worth keeping. The agent core's builtin_tools picks which."
+summary = "The tools every agent gets: read_file for your app's pages, load_skill for skills, and remember for facts worth keeping. Your agent core can turn them off with builtin_tools."
 slots = ["capability"]
 by = "newt"
 builtin = true
 source = "https://github.com/JulianBouchard/newt/tree/main/crates/newt-capabilities"
 
 [retained]
-summary = "History keeps text and durable or outward calls with their summary, and drops reads. keep_all_tool_calls keeps everything. The agent core's history setting picks."
+summary = "Keeps what was said and what the agent did, and drops what it only read. Set history to keep_all_tool_calls in your agent core to keep everything."
 slots = ["history"]
 by = "newt"
 builtin = true
 source = "https://github.com/JulianBouchard/newt/blob/main/crates/newt-core/src/commit.rs"
 
 [give-up-after]
-summary = "A turn with no effects outside is dead-lettered after this many failed attempts."
+summary = "How many times newt tries a failing turn before it gives up. If the turn already did something outside your system, newt keeps trying."
 slots = ["failures"]
 by = "newt"
 builtin = true
@@ -151,7 +151,7 @@ give_up_after = 5
 """
 
 [event-log]
-summary = "Every turn event and server event as a line of JSON, for newt-report and newt-replay."
+summary = "A file with one line of JSON for everything that happens. newt-report and newt-replay read it."
 slots = ["observer"]
 by = "newt"
 builtin = true
@@ -162,7 +162,7 @@ jsonl = "newt-events.jsonl"
 """
 
 [otlp]
-summary = "One trace per turn over OTLP, with a Langfuse profile."
+summary = "One trace per turn, sent to Langfuse or any other OTLP endpoint."
 slots = ["observer", "trace"]
 by = "newt"
 builtin = true

@@ -67,7 +67,7 @@ export default defineConfig({
             },
             {
               label: "Extend newt",
-              description: "putting a newt together from parts, and mods: building newt with them, writing one, and the showcase of mods to build in",
+              description: "picking newt's parts, and mods: how to build them in, how to write one, and a list of the ones you can use",
               paths: ["customize", "mods", "write-a-mod", "mods-showcase"],
             },
           ],
