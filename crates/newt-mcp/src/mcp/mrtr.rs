@@ -5,13 +5,15 @@
 use std::fmt::Write as _;
 use std::time::Duration;
 
-use newt_core::tools::ToolOutput;
+use newt_core::tools::{Progress, ToolOutput};
+use rmcp::ServiceError;
 use rmcp::model::{
-    CallToolResult, CreateTaskResult, ElicitRequestParams, GetTaskParams, InputRequest,
-    InputRequiredResult, InputResponses, JsonObject, TaskPayload, TaskStatus,
+    CallToolResult, ElicitRequestParams, GetTaskParams, InputRequest, InputRequiredResult,
+    InputResponses, JsonObject, TaskPayload, TaskStatus,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::time::Instant;
 
 use super::Client;
 
@@ -118,14 +120,18 @@ pub fn ask(tool: &str, result: &InputRequiredResult) -> ToolOutput {
 }
 
 /// Polls a task until it ends, then returns its tool result, or why there
-/// is none.
+/// is none. A poll that gets no answer is tried again until the server has
+/// been `quiet` that long, so a task outlives a server's own restart.
 pub async fn finish_task(
     client: &Client,
-    created: CreateTaskResult,
+    task: &str,
+    quiet: Duration,
+    progress: Option<&Progress>,
 ) -> Result<CallToolResult, String> {
-    let task_id = created.task.task_id;
-    let started = tokio::time::Instant::now();
+    let started = Instant::now();
+    let mut answered = started;
     let mut wait = POLL_DEFAULT;
+    let mut told = None;
     loop {
         if started.elapsed() > TASK_LIMIT {
             return Err(format!(
@@ -134,14 +140,34 @@ pub async fn finish_task(
             ));
         }
         tokio::time::sleep(wait).await;
-        let polled = client
-            .get_task(GetTaskParams::new(task_id.clone()))
-            .await
-            .map_err(|error| format!("polling its task failed: {error}"))?;
-        if let Some(interval) = polled.task.task.poll_interval_ms {
+        let poll = client.get_task(GetTaskParams::new(task));
+        let polled = match tokio::time::timeout_at(answered + quiet, poll).await {
+            Ok(Ok(polled)) => polled.task,
+            Ok(Err(ServiceError::McpError(error))) => {
+                return Err(format!("polling its task failed: {}", error.message));
+            }
+            Ok(Err(error)) if answered.elapsed() < quiet => {
+                tracing::debug!(%error, task, "polling an MCP task got no answer, trying again");
+                continue;
+            }
+            Ok(Err(_)) | Err(_) => {
+                return Err(format!(
+                    "its server gave no answer about the task for {} seconds",
+                    quiet.as_secs()
+                ));
+            }
+        };
+        answered = Instant::now();
+        if let Some(interval) = polled.task.poll_interval_ms {
             wait = Duration::from_millis(interval).clamp(POLL_MIN, POLL_MAX);
         }
-        match (polled.task.status(), polled.task.payload) {
+        if let (Some(progress), Some(message)) = (progress, &polled.task.status_message)
+            && told.as_ref() != Some(message)
+        {
+            progress.report(message);
+            told = Some(message.clone());
+        }
+        match (polled.status(), polled.payload) {
             (_, TaskPayload::Completed { result }) => {
                 return serde_json::from_value(Value::Object(result)).map_err(|error| {
                     format!("its task finished with an unreadable result: {error}")

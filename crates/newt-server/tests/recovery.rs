@@ -30,6 +30,9 @@ use tokio_util::sync::CancellationToken;
 enum Crash {
     BeforeEffect,
     AfterEffect,
+    /// The tool's server runs the call as a task, and newt stops while it
+    /// waits for the result.
+    WhileItsTaskRuns,
 }
 
 /// The tool the turn calls: an outward send, or a durable write whose handler
@@ -77,7 +80,11 @@ impl World {
                 ..ToolOutput::default()
             };
         }
-        let crash = self.crash.lock().unwrap().take();
+        let crash = self
+            .crash
+            .lock()
+            .unwrap()
+            .take_if(|crash| *crash != Crash::WhileItsTaskRuns);
         assert!(
             crash != Some(Crash::BeforeEffect),
             "simulated crash before the send"
@@ -106,12 +113,19 @@ struct Host(Arc<World>);
 impl newt_capabilities::skills::SkillSource for Host {}
 
 impl ToolHost for Host {
-    fn call(
-        &self,
-        _call: &ToolCall,
-        context: &CallContext,
-    ) -> impl Future<Output = ToolOutput> + Send {
-        std::future::ready(self.0.send(&context.idempotency_key))
+    async fn call(&self, _call: &ToolCall, context: &CallContext) -> ToolOutput {
+        if let Some(task) = &context.task {
+            return ToolOutput::ok(format!("result of {task}"));
+        }
+        let output = self.0.send(&context.idempotency_key);
+        let runs_as_task = *self.0.crash.lock().unwrap() == Some(Crash::WhileItsTaskRuns);
+        if runs_as_task {
+            context.progress.as_ref().unwrap().task("task-7");
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            self.0.crash.lock().unwrap().take();
+        }
+        assert!(!runs_as_task, "simulated crash while the task runs");
+        output
     }
 }
 
@@ -383,6 +397,18 @@ async fn a_crash_after_a_write_reports_it_interrupted_instead_of_writing_twice(p
         "the model must learn the write may have happened: {:?}",
         recovered.results
     );
+    assert_eq!(recovered.journal_rows, 0);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_crash_while_a_task_runs_waits_for_that_task_and_starts_no_other(pool: PgPool) {
+    let tool = Tool::Write { idempotent: false };
+    let recovered = crash_then_recover(pool, tool, Crash::WhileItsTaskRuns, false).await;
+
+    assert_eq!(recovered.effects, 1);
+    assert_eq!(recovered.keys.len(), 1, "the tool is called once");
+    assert_eq!(recovered.model_calls_after, 1);
+    assert_eq!(recovered.results[0], "result of task-7");
     assert_eq!(recovered.journal_rows, 0);
 }
 

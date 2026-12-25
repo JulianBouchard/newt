@@ -2,7 +2,7 @@ use futures_util::future::BoxFuture;
 
 use super::calls::{call_context, record_output, timed_call, timed_capability};
 use super::{Early, Timed};
-use crate::journal::Journal;
+use crate::journal::{Journal, NoJournal};
 use crate::message::ToolCall;
 use crate::tools::{Retention, ToolHost};
 use crate::turn::{TurnContext, TurnDeps};
@@ -10,7 +10,8 @@ use crate::turn::{TurnContext, TurnDeps};
 /// Starts a call before its model response has finished streaming, if running it
 /// early is safe: a tool whose retention is `ephemeral`.
 /// Writes and sends wait for the whole response, so a crash before the response is
-/// journaled can never repeat them.
+/// journaled can never repeat them. A task an early call starts is not journaled:
+/// after a crash the model is asked again, and the call is a new one.
 pub(crate) fn start_early<'a, M, H: ToolHost, S, J>(
     call: ToolCall,
     context: &'a TurnContext<'a>,
@@ -40,9 +41,17 @@ where
             (call.id, output)
         }));
     }
-    let call_context = call_context(context, &call);
+    let call_context = call_context(context, &call, None);
     Some(Box::pin(async move {
-        let output = timed_call(deps.host, &call, &call_context, context, deps.sink).await;
+        let output = timed_call(
+            deps.host,
+            &call,
+            &call_context,
+            context,
+            deps.sink,
+            &NoJournal,
+        )
+        .await;
         (call.id, output)
     }))
 }

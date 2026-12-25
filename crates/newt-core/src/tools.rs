@@ -101,14 +101,29 @@ impl ToolOutput {
     }
 }
 
-/// Where a running call reports progress, in the words of the tool's
-/// server. Newt passes each report to the live feed as `tool_progress`.
+/// What a running call reports before it has a result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Report {
+    /// How far it got, in the words of the tool's server. Newt passes it to
+    /// the live feed as `tool_progress`.
+    Progress(String),
+    /// The tool's server runs the call as a task with this id. Newt journals
+    /// it, so a turn resumed after a crash waits for the task
+    /// ([`CallContext::task`]) and does not call the tool again.
+    Task(String),
+}
+
+/// Where a running call reports.
 #[derive(Debug, Clone)]
-pub struct Progress(pub tokio::sync::mpsc::UnboundedSender<String>);
+pub struct Progress(pub tokio::sync::mpsc::UnboundedSender<Report>);
 
 impl Progress {
     pub fn report(&self, message: impl Into<String>) {
-        let _ = self.0.send(message.into());
+        let _ = self.0.send(Report::Progress(message.into()));
+    }
+
+    pub fn task(&self, id: impl Into<String>) {
+        let _ = self.0.send(Report::Task(id.into()));
     }
 }
 
@@ -126,6 +141,10 @@ pub struct CallContext {
     pub traceparent: Option<String>,
     /// What capabilities tell the call, such as the skills the turn loaded.
     pub extensions: Extensions,
+    /// The task this call started before newt restarted. The host waits for
+    /// it and does not call the tool again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
     #[serde(skip)]
     pub progress: Option<Progress>,
 }

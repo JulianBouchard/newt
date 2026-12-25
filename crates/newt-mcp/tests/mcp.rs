@@ -442,7 +442,7 @@ async fn a_call_sends_the_session_and_idempotency_key_and_reads_result_meta() {
                         json!([{ "path": "profile.md", "version": "3" }]),
                     ),
                 ]),
-                progress: None,
+                ..CallContext::default()
             },
         )
         .await;
@@ -796,6 +796,7 @@ async fn progress_keeps_a_long_call_alive_past_the_quiet_limit_and_reaches_the_t
     assert_eq!(
         seen,
         ["0 of 6", "1 of 6", "2 of 6", "3 of 6", "4 of 6", "5 of 6"]
+            .map(|message| newt_core::tools::Report::Progress(message.to_owned()))
     );
 }
 
