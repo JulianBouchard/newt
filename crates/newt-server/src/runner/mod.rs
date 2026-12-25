@@ -14,10 +14,11 @@ pub(crate) mod steering;
 mod turn;
 mod wakeups;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use newt_core::capability::Capability;
 use newt_core::provider::Model;
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
@@ -29,8 +30,9 @@ use crate::observe::events::{Observer, Observers, ServerEventKind};
 use crate::observe::metrics::Metrics;
 use crate::runner::cache_keys::{Buckets, CacheKeys};
 use crate::runner::cancel::RunningTurns;
-use crate::runner::capabilities::CapabilitySource;
+use crate::runner::capabilities::{CapabilitySource, MemoryLevel};
 use crate::runner::failures::{FailurePolicy, GiveUpAfter};
+use crate::sessions::Lease;
 use crate::store::Store;
 use crate::store::retention::Retention;
 use newt_core::commit::{HistoryPolicy, Retained};
@@ -129,6 +131,7 @@ pub(crate) struct Inner<B, M> {
     pub(crate) hooks: Hooks,
     pub(crate) notifications: Topics,
     pub(crate) live_stream: HashSet<String>,
+    memory: HashMap<String, MemoryLevel>,
     slots: Slots,
     tasks: TaskTracker,
     pub(crate) stopping: CancellationToken,
@@ -145,6 +148,16 @@ pub(crate) fn elapsed_ms(started: std::time::Instant) -> u64 {
 impl<B, M> Inner<B, M> {
     pub(crate) fn emit(&self, kind: ServerEventKind) {
         self.hooks.observers.server(kind);
+    }
+
+    pub(crate) fn memory_level(&self, agent: &str) -> MemoryLevel {
+        self.memory.get(agent).copied().unwrap_or_default()
+    }
+
+    /// The memory capability of a turn of the leased session.
+    pub(crate) fn memory(&self, lease: &Lease) -> Option<Box<dyn Capability>> {
+        self.memory_level(&lease.agent)
+            .capability(&self.store, lease)
     }
 }
 
@@ -198,6 +211,7 @@ pub struct RunnerBuilder<B, M> {
     hooks: Hooks,
     notifications: Topics,
     live_stream: HashSet<String>,
+    memory: HashMap<String, MemoryLevel>,
 }
 
 impl<B, M> std::fmt::Debug for RunnerBuilder<B, M> {
@@ -259,6 +273,13 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
         self
     }
 
+    /// Each agent's memory; [`MemoryLevel::Remember`] for an agent left out.
+    #[must_use]
+    pub fn memory(mut self, levels: HashMap<String, MemoryLevel>) -> Self {
+        self.memory = levels;
+        self
+    }
+
     pub fn build(self) -> Runner<B, M> {
         let Self {
             store,
@@ -268,6 +289,7 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
             hooks,
             notifications,
             live_stream,
+            memory,
         } = self;
         let owner = format!(
             "{}-{}-{}",
@@ -286,6 +308,7 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
                 hooks,
                 notifications,
                 live_stream,
+                memory,
                 slots: Slots::new(config),
                 tasks: TaskTracker::new(),
                 stopping: CancellationToken::new(),
@@ -315,6 +338,7 @@ impl<B: Backend, M: Model + 'static> Runner<B, M> {
             },
             notifications: Topics::default(),
             live_stream: HashSet::new(),
+            memory: HashMap::new(),
         }
     }
 

@@ -41,8 +41,9 @@ pub(super) async fn history(
 }
 
 /// Creates the target session with the source's history and checkpoints up
-/// to the cut, and returns how many history entries it copied. Nothing else
-/// is copied: no pending events, journal or live feed.
+/// to the cut and its notes as they are now, and returns how many history
+/// entries it copied. Nothing else is copied: no pending events, journal or
+/// live feed.
 pub(super) async fn fork(pool: &PgPool, fork: Fork<'_>) -> Result<i64, ForkError> {
     let mut tx = pool.begin().await?;
     let next: Option<(i64,)> = sqlx::query_as(
@@ -104,6 +105,16 @@ pub(super) async fn fork(pool: &PgPool, fork: Fork<'_>) -> Result<i64, ForkError
     .bind(fork.into_agent)
     .bind(fork.into_key)
     .bind(cut)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "insert into notes (agent, key, notes) \
+         select $3, $4, notes from notes where agent = $1 and key = $2",
+    )
+    .bind(fork.agent)
+    .bind(fork.key)
+    .bind(fork.into_agent)
+    .bind(fork.into_key)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;

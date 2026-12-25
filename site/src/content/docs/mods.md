@@ -78,7 +78,7 @@ max_concurrent = 4
 
 | Slot | What a mod puts there | How many | Built in |
 |---|---|---|---|
-| Capability | Tools, text for the system prompt, an opening for each turn, a look at each step's results | Any number, added up | Pages, skills, `remember` |
+| Capability | Tools, text for the system prompt, an opening for each turn, a look at each step's results | Any number, added up | Pages, skills, `remember`, `memory` |
 | Observer | Every turn event and server event, as they happen | Any number, added up | The event log, OTLP traces |
 | History policy | What of each turn becomes history | One | `retained`, `keep_all_tool_calls` |
 | Failure policy | Whether a failed turn runs again or its events are dead-lettered | One | `give_up_after` |

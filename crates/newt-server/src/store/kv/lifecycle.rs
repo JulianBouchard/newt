@@ -15,7 +15,7 @@ use crate::store::retention::{Deleted, Pruned, Retention};
 use crate::store::{TURN_END_LEASE_SECONDS, TURN_END_MAX_BACKOFF_SECONDS};
 
 /// Every table keyed by session, which deleting a session clears.
-const SESSION_TABLES: [u8; 8] = [
+const SESSION_TABLES: [u8; 9] = [
     keys::SESSION,
     keys::INBOX,
     keys::PENDING,
@@ -24,6 +24,7 @@ const SESSION_TABLES: [u8; 8] = [
     keys::CHECKPOINT,
     keys::JOURNAL,
     keys::LIVE,
+    keys::NOTES,
 ];
 
 fn age_cutoff(now: i64, age: std::time::Duration) -> i64 {
@@ -214,6 +215,12 @@ impl KvStore {
                         &bytes,
                     )?;
                 }
+            }
+            if let Some(notes) = write.get(&keys::session(keys::NOTES, &fork.agent, &fork.key))? {
+                write.put(
+                    &keys::session(keys::NOTES, &fork.into_agent, &fork.into_key),
+                    &notes,
+                )?;
             }
             Ok(copied)
         })

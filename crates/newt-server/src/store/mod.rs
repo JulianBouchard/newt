@@ -28,6 +28,7 @@ use std::time::Duration;
 use newt_core::checkpoint::Checkpoint;
 use newt_core::journal::JournalEntry;
 use newt_core::message::Message;
+use newt_core::notes::Notes;
 use newt_core::prompt::Lane;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -277,6 +278,12 @@ pub trait Storage: std::fmt::Debug + Send + Sync + 'static {
         checkpoint: Checkpoint,
     ) -> Owned<(), CommitError>;
 
+    /// The session's notes; empty when it has none.
+    fn notes(&self, agent: &str, key: &str) -> Owned<Notes>;
+
+    /// Replaces the session's notes, while `lease` holds it.
+    fn set_notes(&self, lease: &Lease, notes: Notes) -> Owned<(), CommitError>;
+
     /// Counts a failed compaction and backs the next one off exponentially
     /// from `base_seconds`, at most a day; returns the failures so far.
     fn record_compaction_failure(&self, lease: &Lease, base_seconds: f64) -> Owned<i32>;
@@ -358,8 +365,9 @@ pub trait Storage: std::fmt::Debug + Send + Sync + 'static {
     fn read_history(&self, agent: &str, key: &str) -> Owned<Option<Vec<HistoryEntry>>>;
 
     /// Creates the target session with the source's history and checkpoints up
-    /// to the cut, and returns how many history entries it copied. Nothing else
-    /// is copied: no pending events, journal or live feed.
+    /// to the cut and its notes as they are now, and returns how many history
+    /// entries it copied. Nothing else is copied: no pending events, journal
+    /// or live feed.
     fn fork(&self, fork: Fork<'_>) -> Owned<i64, ForkError>;
 
     /// Deletes consumed events and live feed rows older than `retention`.

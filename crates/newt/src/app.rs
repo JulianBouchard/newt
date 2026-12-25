@@ -20,6 +20,7 @@ use newt_server::http::{self, AppState};
 use newt_server::live;
 use newt_server::observe::events::{ServerEventKind, TurnEvents};
 use newt_server::observe::jsonl::JsonlSink;
+use newt_server::runner::capabilities::MemoryLevel;
 use newt_server::runner::failures::GiveUpAfter;
 use newt_server::runner::{Runner, RunnerConfig};
 use newt_server::store::database;
@@ -165,7 +166,8 @@ impl Newt {
                 ..RunnerConfig::default()
             })
             .live(live_topics.clone())
-            .live_stream(access.live_stream.clone());
+            .live_stream(access.live_stream.clone())
+            .memory(access.memory);
         if let Some(policy) = failures {
             runner = runner.failures(policy.part);
         }
@@ -333,6 +335,7 @@ struct AgentAccess {
     live_meta: HashSet<String>,
     live_stream: HashSet<String>,
     max_pending: HashMap<String, usize>,
+    memory: HashMap<String, MemoryLevel>,
 }
 
 fn agent_access(config: &ServerConfig) -> anyhow::Result<AgentAccess> {
@@ -342,6 +345,7 @@ fn agent_access(config: &ServerConfig) -> anyhow::Result<AgentAccess> {
         live_meta: HashSet::new(),
         live_stream: HashSet::new(),
         max_pending: HashMap::new(),
+        memory: HashMap::new(),
     };
     for (name, agent) in &config.agents {
         let token = std::env::var(&agent.token_env)
@@ -365,6 +369,7 @@ fn agent_access(config: &ServerConfig) -> anyhow::Result<AgentAccess> {
         access
             .max_pending
             .insert(name.clone(), agent.max_pending_events);
+        access.memory.insert(name.clone(), agent.memory);
         access.tokens.insert(name.clone(), token);
     }
     Ok(access)

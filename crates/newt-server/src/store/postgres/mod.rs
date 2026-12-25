@@ -11,6 +11,7 @@ pub(crate) mod embedded;
 mod fork;
 mod journal;
 mod live_feed;
+mod notes;
 mod notify;
 mod retention;
 mod sessions;
@@ -22,6 +23,7 @@ use std::time::Duration;
 use newt_core::checkpoint::Checkpoint;
 use newt_core::journal::JournalEntry;
 use newt_core::message::Message;
+use newt_core::notes::Notes;
 use newt_core::prompt::Lane;
 use serde_json::Value;
 use sqlx::pool::PoolConnection;
@@ -399,5 +401,13 @@ impl Storage for PgStore {
         let store = self.clone();
         let (agent, key) = (agent.to_owned(), key.to_owned());
         Box::pin(async move { Ok(store.delete(&agent, &key).await?) })
+    }
+
+    fn notes(&self, agent: &str, key: &str) -> Owned<Notes> {
+        notes::notes(self.pool.clone(), agent.to_owned(), key.to_owned())
+    }
+
+    fn set_notes(&self, lease: &Lease, notes: Notes) -> Owned<(), CommitError> {
+        notes::set_notes(self.pool.clone(), lease.clone(), notes)
     }
 }

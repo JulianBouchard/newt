@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::message::ToolCall;
+use crate::notes::Notes;
 use crate::prompt::ToolSpec;
 use crate::tools::{Retention, ToolDef};
 
@@ -30,6 +31,10 @@ pub struct Checkpoint {
     pub decisions: Vec<String>,
     #[serde(default)]
     pub tone: String,
+    /// The agent's notes when the checkpoint is written, put in by newt and
+    /// carried word for word. The model never writes them.
+    #[serde(skip)]
+    pub notes: Notes,
 }
 
 pub(crate) fn checkpoint_tool() -> ToolDef {
@@ -127,6 +132,11 @@ impl Checkpoint {
             out.push('\n');
         }
         out.push_str("</checkpoint>");
+        let notes = self.notes.render();
+        if !notes.is_empty() {
+            out.push('\n');
+            out.push_str(&notes);
+        }
         out
     }
 }

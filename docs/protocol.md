@@ -290,7 +290,7 @@ What newt does with an extra server depends on whether it has the newt extension
 
 Choosing a server is choosing to trust it: its tool descriptions reach the model's prompt and its results reach the model. Newt only keeps the session's data from servers that did not ask for it, and never takes instructions on retention, pages or state from them.
 
-The agent core's tools keep their names. An extra server's tools are named `<name>__<tool>`, so no two servers' tools can clash. A name longer than 64 characters, the limit model APIs accept, fails the load for the agent core and leaves an extra server out. Tool names must not collide with newt's built-ins: `read_file`, `glob`, `grep`, `end_turn`, `remember`, `checkpoint`, `load_skill`. A collision fails the turn with `two tools share the name`.
+The agent core's tools keep their names. An extra server's tools are named `<name>__<tool>`, so no two servers' tools can clash. A name longer than 64 characters, the limit model APIs accept, fails the load for the agent core and leaves an extra server out. Tool names must not collide with newt's built-ins: `read_file`, `glob`, `grep`, `end_turn`, `remember`, `checkpoint`, `load_skill`, and `memory` for an agent with `memory = "notes"`. A collision fails the turn with `two tools share the name`.
 
 Newt sorts each server's tools by name, so the tool list in the cached prompt prefix is byte-identical whatever order a server lists them in. The agent core's tools come first, then each extra server's in the order `servers` lists them.
 
@@ -410,7 +410,7 @@ Retention decides what a turn leaves in history. Everything the turn added to th
 | `durable` | Call kept. The result is replaced by `newt/summary`; with no summary it is cut to 500 characters. Runs only once its model response is journaled (section 4.1). |
 | `outward` | Kept like `durable`. Also journaled before it runs and run under the rules in section 4. |
 
-Also dropped at commit: the model's reasoning, the turn-context message, and harness reminders. Assistant text is kept. Built-in tools: `read_file`, `glob`, `grep`, `end_turn`, `checkpoint` and `load_skill` are `ephemeral`; `remember` is `durable` with the summary `Remembered.`.
+Also dropped at commit: the model's reasoning, the turn-context message, and harness reminders. Assistant text is kept. Built-in tools: `read_file`, `glob`, `grep`, `end_turn`, `checkpoint` and `load_skill` are `ephemeral`; `remember` is `durable` with the summary `Remembered.`, and `memory` is `durable` with a summary such as `Saved: added to notes.`.
 
 ## 4. Exactly-once outward calls
 
