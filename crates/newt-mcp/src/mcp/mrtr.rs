@@ -8,8 +8,8 @@ use std::time::Duration;
 use newt_core::tools::{Progress, ToolOutput};
 use rmcp::ServiceError;
 use rmcp::model::{
-    CallToolResult, ElicitRequestParams, GetTaskParams, InputRequest, InputRequiredResult,
-    InputResponses, JsonObject, TaskPayload, TaskStatus,
+    CallToolResult, CancelTaskParams, ElicitRequestParams, GetTaskParams, InputRequest,
+    InputRequiredResult, InputResponses, JsonObject, TaskPayload, TaskStatus,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -21,6 +21,7 @@ use super::Client;
 pub const INPUT_ARGUMENT: &str = "_input";
 /// How long newt polls a task before giving up on it.
 pub const TASK_LIMIT: Duration = Duration::from_hours(1);
+const CANCEL_LIMIT: Duration = Duration::from_secs(10);
 const POLL_DEFAULT: Duration = Duration::from_secs(1);
 const POLL_MIN: Duration = Duration::from_millis(250);
 const POLL_MAX: Duration = Duration::from_secs(10);
@@ -119,6 +120,19 @@ pub fn ask(tool: &str, result: &InputRequiredResult) -> ToolOutput {
     }
 }
 
+/// Tells the server that nobody waits for the task any more.
+async fn cancel_task(client: &Client, task: &str) {
+    let cancel = client.cancel_task(CancelTaskParams::new(task));
+    match tokio::time::timeout(CANCEL_LIMIT, cancel).await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => tracing::warn!(%error, task, "could not cancel an MCP task"),
+        Err(_) => tracing::warn!(
+            task,
+            "the server did not answer that it cancels an MCP task"
+        ),
+    }
+}
+
 /// Polls a task until it ends, then returns its tool result, or why there
 /// is none. A poll that gets no answer is tried again until the server has
 /// been `quiet` that long, so a task outlives a server's own restart.
@@ -134,6 +148,7 @@ pub async fn finish_task(
     let mut told = None;
     loop {
         if started.elapsed() > TASK_LIMIT {
+            cancel_task(client, task).await;
             return Err(format!(
                 "its task did not finish within {} minutes",
                 TASK_LIMIT.as_secs() / 60
@@ -175,6 +190,7 @@ pub async fn finish_task(
             }
             (TaskStatus::Working, _) => {}
             (TaskStatus::InputRequired, _) => {
+                cancel_task(client, task).await;
                 return Err(
                     "its task asked for input, which newt cannot give inside a task".to_owned(),
                 );

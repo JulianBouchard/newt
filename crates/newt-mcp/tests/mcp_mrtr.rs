@@ -5,8 +5,8 @@
 )]
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::extract::{Request, State};
@@ -18,10 +18,10 @@ use newt_core::tools::{CallContext, Progress, Report, ToolHost};
 use newt_mcp::mcp::{CallLimits, McpAuth, McpServer, Toolset};
 use newt_server::backend::{SessionState, TurnState};
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, CreateTaskResult,
-    DetailedTask, GetTaskParams, GetTaskResult, InputRequest, InputRequests, InputRequiredResult,
-    JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Task,
-    TaskPayload, TaskStatus, Tool,
+    CallToolRequestParams, CallToolResponse, CallToolResult, CancelTaskParams, ContentBlock,
+    CreateTaskResult, DetailedTask, GetTaskParams, GetTaskResult, InputRequest, InputRequests,
+    InputRequiredResult, JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities,
+    ServerConfig, Task, TaskPayload, TaskStatus, Tool,
 };
 use rmcp::service::RequestContext;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
@@ -37,7 +37,11 @@ struct Bank {
     started: Arc<AtomicUsize>,
     /// How many requests go unanswered once a task has started.
     outage: Arc<AtomicUsize>,
+    /// The tasks newt cancelled.
+    cancelled: Arc<Mutex<Vec<String>>>,
 }
+
+const AT: &str = "2026-11-12T00:00:00Z";
 
 fn confirm() -> InputRequests {
     let request: InputRequest = serde_json::from_value(json!({
@@ -92,12 +96,7 @@ impl ServerHandler for Bank {
     ) -> Result<CallToolResponse, ErrorData> {
         if request.name == "report" {
             self.started.fetch_add(1, Ordering::SeqCst);
-            let task = Task::new(
-                "t1",
-                TaskStatus::Working,
-                "2026-11-12T00:00:00Z",
-                "2026-11-12T00:00:00Z",
-            );
+            let task = Task::new("t1", TaskStatus::Working, AT, AT);
             return Ok(CreateTaskResult::new(task).into());
         }
         if request
@@ -129,10 +128,16 @@ impl ServerHandler for Bank {
         request: GetTaskParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<GetTaskResult, ErrorData> {
+        if request.task_id == "asks" {
+            let task = Task::new("asks", TaskStatus::InputRequired, AT, AT);
+            let payload = TaskPayload::InputRequired {
+                input_requests: confirm(),
+            };
+            return Ok(GetTaskResult::new(DetailedTask::new(task, payload)));
+        }
         if request.task_id != "t1" {
             return Err(ErrorData::invalid_params("no such task", None));
         }
-        let at = "2026-11-12T00:00:00Z";
         let polls = self.polls.fetch_add(1, Ordering::SeqCst);
         let payload = if polls == 0 {
             TaskPayload::Working
@@ -143,10 +148,19 @@ impl ServerHandler for Bank {
             };
             TaskPayload::Completed { result }
         };
-        let mut task = Task::new(request.task_id, TaskStatus::Working, at, at);
+        let mut task = Task::new(request.task_id, TaskStatus::Working, AT, AT);
         task.poll_interval_ms = Some(10);
         task.status_message = Some("counting".to_owned());
         Ok(GetTaskResult::new(DetailedTask::new(task, payload)))
+    }
+
+    async fn cancel_task(
+        &self,
+        request: CancelTaskParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<(), ErrorData> {
+        self.cancelled.lock().unwrap().push(request.task_id);
+        Ok(())
     }
 }
 
@@ -359,4 +373,20 @@ async fn a_task_outlives_a_short_outage_of_its_server_but_not_a_long_one() {
             output.content
         );
     }
+}
+
+#[tokio::test]
+async fn a_task_that_asks_for_input_is_cancelled_as_newt_cannot_answer_it() {
+    let bank = Bank::default();
+    let cancelled = Arc::clone(&bank.cancelled);
+    let host = connect(bank)
+        .await
+        .host("ana", TurnState::default(), SessionState::default());
+    let context = CallContext {
+        task: Some("asks".to_owned()),
+        ..CallContext::default()
+    };
+    let output = host.call(&call("report", json!({})), &context).await;
+    assert!(output.is_error);
+    assert_eq!(*cancelled.lock().unwrap(), ["asks"]);
 }
