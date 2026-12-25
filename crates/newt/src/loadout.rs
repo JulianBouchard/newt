@@ -328,7 +328,7 @@ pub(crate) fn for_chat(model: &str, mcp: &str, token_env: &str) -> anyhow::Resul
     let chosen = [
         ("backpack", "memory"),
         ("skin", "glass"),
-        ("tail", "drop"),
+        ("tail", "1-try"),
         ("footprints", "none"),
         ("model", part),
     ];

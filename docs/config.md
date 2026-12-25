@@ -28,10 +28,24 @@ At startup newt connects to Postgres and applies the files in `migrations/`, the
 | `embedded` | path | none | Run newt's own Postgres with its data in this directory instead. |
 | `redb` | path | none | Keep everything in a redb file at this path instead of Postgres. Built into the released newt; a build of your own needs the `redb` feature. |
 | `sled` | path | none | Keep everything in a sled directory at this path instead of Postgres. Needs a build with the `sled` feature. |
-| `memory` | boolean | `false` | Keep everything in newt's memory: nothing reaches a disk, and every session is gone when newt stops. For trying newt, tests, and agents whose sessions need not outlive the process. |
+| `memory` | boolean | `false` | Keep everything in newt's memory. Nothing reaches a disk, and every session is gone when newt stops. Good for trying newt and for tests. |
 | `mod` | string | none | Keep everything in the store a mod offers, by the mod's name. The newt must be built with that mod (`newt build`, see `[mods.<name>]`). |
-| `durability` | `"full"`, `"relaxed"` or `"glass"` | `"full"` with `url_env`, `"relaxed"` otherwise | Whether a commit waits for the disk. `full`: every commit is on disk before newt goes on. `relaxed`: commits return without waiting and the store stays consistent, but a crash can lose the newest commits: on Postgres an OS crash or power cut, at most the last second; on redb and sled any crash of newt, at most the last half second. A clean shutdown loses nothing. On Postgres this is `synchronous_commit` for newt's connections; redb and sled flush every half second and on shutdown. `glass`: the least protection for the most speed: `relaxed`, no turn journal, and `embedded` Postgres without `fsync`. A crash runs an unfinished turn again from its events, so its writes and sends happen again, and an OS crash or power cut can corrupt `embedded` Postgres. |
+| `durability` | `"full"`, `"relaxed"` or `"glass"` | `"full"` with `url_env`, `"relaxed"` otherwise | What a crash can cost you, against how fast newt is. See below. |
 | `max_connections` | integer, at least 1 | `10` | Size of the Postgres connection pool. newt opens every connection at startup, so a burst of sessions does not wait for the pool to grow. |
+
+### `durability`
+
+| Value | If newt crashes | If the machine crashes or loses power |
+|---|---|---|
+| `full` | Nothing is lost. | Nothing is lost. |
+| `relaxed` | On Postgres nothing is lost. On redb and sled, at most the last half second is. | At most the last second is lost on Postgres, the last half second on redb and sled. |
+| `glass` | As `relaxed`, and a turn that was running starts over, so what it wrote or sent happens again. | As `relaxed`, and `embedded` Postgres can be damaged for good. |
+
+`full` waits for the disk on every commit, `relaxed` doesn't. `glass` also keeps no journal of a running turn, and runs `embedded` Postgres without `fsync`. Stopping newt normally loses nothing on any of them.
+
+On Postgres this is `synchronous_commit` for newt's connections. redb and sled write to disk every half second and when newt stops.
+
+### Which store
 
 Set exactly one of `url_env`, `embedded`, `redb`, `sled`, `memory` and `mod`. On one machine `embedded` is the recommended choice: as fast as redb and sled until the machine is saturated, with its default `relaxed` durability, and a crash of newt loses nothing (see `docs/storage.md`). `redb` and `sled` are embedded key-value stores: one newt process owns the file, so they suit a single machine and never several instances, and nothing needs to run beside newt. Both keep the same sessions, leases, journal and live feed as Postgres and pass the same storage tests; the differences are in `docs/storage.md`. With `embedded`, newt downloads the Postgres 18 binaries for this platform once (zonky's builds from Maven Central, which bring their own libraries; into `~/.theseus/postgresql`, checked against their published hash), creates the database in `<embedded>/data` on the first start, runs the server on a free local port while newt runs and stops it on exit. A server left running by a newt that was killed is stopped and restarted. It is meant for one machine: several newt instances share a Postgres you run, through `url_env`. It runs with `fsync` on, so an OS crash cannot corrupt it; its speed comes from `durability = "relaxed"`, the default for it. Postgres refuses to run as root, so neither does `embedded`; the Docker setup in `deploy/` uses its own Postgres container. Builds without the default `embedded-postgres` feature reject `embedded`.
 
@@ -126,10 +140,23 @@ An agent is the name in the event API path (`/v1/agents/{name}/...`).
 | `live_meta` | bool | `false` | Put each event's `meta` on its `received` frame in the live feed (protocol 5.3), so an app following the feed can show who sent what before the turn commits. Off by default because the live feed then carries whatever your app put in `meta`. |
 | `live_stream` | bool | `false` | Stream the model's output on the live feed (protocol 5.3): the answer text as `text_delta` frames and each tool call's arguments as `tool_input_delta` frames, plus the full `tool_input` of every call and slim `model_call_started` / `model_call_finished` frames that mark each model call. A chat UI can show the answer, or a `send_message` tool's `text`, as it is written instead of when the turn ends. It also enables `POST .../chat` (protocol 5.7). Reasoning is never streamed. Off by default because the live feed then carries message text and tool arguments. |
 | `max_pending_events` | integer, at least 1 | `100` | Unconsumed events one session of this agent may hold. `POST .../events` past it answers 429 with `Retry-After` (protocol 5.1) until a turn consumes some; a repeat of an event already held is still answered as a duplicate. |
-| `memory` | `"none"`, `"remember"`, `"notes"` or `"notes+"` | `"remember"` | What the agent keeps beyond its conversation. `remember`: the built-in `remember` tool saves one fact into history, and checkpoints sum it up with the rest. `notes`: the `memory` tool edits notes on the person instead, a profile of at most 1,375 characters and notes of at most 2,200, kept outside history. Every checkpoint carries them word for word, so compaction never rewrites them, and an edit past a limit is refused. Notes belong to one session, so one person's never reach another's. `notes+`: `notes`, plus a `search_history` tool that finds messages anywhere in the conversation since its last reset, compacted parts included, and a review: every ten turns, after the tenth is committed, the model goes over the conversation in its prompt again and brings the notes up to date. A review has the turn's prompt, so the provider's cache holds, and costs at most six model calls. Nothing it says is sent or becomes history, and neither the agent's servers' tools nor a mod's run in it. The event log and traces show it as a turn with no events. Events that arrive meanwhile wait for it. `none`: no memory tool. |
+| `memory` | `"none"`, `"remember"`, `"notes"` or `"notes+"` | `"remember"` | What the agent keeps besides the conversation. See below. |
 | `timers` | bool | `false` | Give the agent `set_timer` and `cancel_timer`, to wake its own session later, and open each of its turns with the time and the timers it has set (protocol 5.11). Your app can set timers whether or not this is on. |
 | `max_dollars_per_day` | number above 0 | none | What one session may spend on models a day, UTC, counted from each model's `price`. The turn that reaches it still finishes. After it, `POST .../events` answers 429 `budget_reached` until midnight UTC (protocol 5.1), and what is already in the inbox, retries and timers wait until then too. Raising it takes effect within five minutes of the restart. Counted: turns, failed ones as well, compaction and memory reviews. Not counted: a turn newt crashed in. A fork starts at 0, and so does a session deleted and made again. |
 | `dry_run` | table of strings | none | Set, even empty (`[agents.<name>.dry_run]`), the agent acts for show: its `ephemeral` tools run, and its `durable` and `outward` tools are never called and answer `Done.` For trying a prompt or model on real conversations with `newt eval` or `newt-replay`. Below. |
+
+### `memory`
+
+| Value | What the agent gets |
+|---|---|
+| `none` | No memory tool. |
+| `remember` | A `remember` tool that saves one fact into history. When newt sums up a long conversation, the facts are summed up with it. |
+| `notes` | A `memory` tool that edits two texts: a profile of the person (up to 1,375 characters) and notes (up to 2,200). An edit that goes past a limit is refused. |
+| `notes+` | The same, plus a `search_history` tool that finds messages anywhere in the conversation since its last reset, and a review of the notes every ten turns. |
+
+Notes are kept outside history. When newt sums up the conversation it copies them word for word, so they never fade. They belong to one session, so one person's notes never reach another.
+
+A review runs after the tenth turn is committed. The model reads the conversation again and brings the notes up to date, in at most six model calls that mostly hit the prompt cache. Nothing it says is sent or kept, and it can't use your servers' tools or a mod's. Events that arrive meanwhile wait for it. In the event log and in traces it's a turn with no events.
 
 ### `[agents.<name>.dry_run]`
 
