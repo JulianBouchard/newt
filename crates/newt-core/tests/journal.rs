@@ -52,6 +52,10 @@ impl Model for Scripted {
 #[derive(Default)]
 struct Host {
     calls: Mutex<Vec<(String, String)>>,
+    /// The task each call was told to wait for.
+    tasks: Mutex<Vec<Option<String>>>,
+    /// Runs every call as a task with this id.
+    runs_as: Option<&'static str>,
 }
 
 impl ToolHost for Host {
@@ -65,6 +69,10 @@ impl ToolHost for Host {
             .lock()
             .unwrap()
             .push((call.name.clone(), key.to_owned()));
+        self.tasks.lock().unwrap().push(context.task.clone());
+        if let (Some(id), Some(progress)) = (self.runs_as, &context.progress) {
+            progress.task(id);
+        }
         std::future::ready(ToolOutput {
             content: "{}".into(),
             is_error: false,
@@ -209,6 +217,7 @@ fn kind(entry: &JournalEntry) -> String {
         JournalEntry::Steered { .. } => "steered".into(),
         JournalEntry::ModelResponse { call, .. } => format!("model:{call}"),
         JournalEntry::OutwardIntent { call_id } => format!("intent:{call_id}"),
+        JournalEntry::TaskStarted { call_id, task } => format!("task:{call_id}:{task}"),
         JournalEntry::ToolOutput { call_id, .. } => format!("output:{call_id}"),
         JournalEntry::Host(_) => "host".to_owned(),
     }
@@ -318,4 +327,60 @@ async fn a_resumed_turn_runs_a_write_whose_response_was_never_journaled() {
             ("send_message".to_owned(), "customer-1:turn-9:s1".to_owned())
         ]
     );
+}
+
+#[tokio::test]
+async fn a_resumed_turn_waits_for_the_task_a_call_started_instead_of_calling_again() {
+    let model = Scripted {
+        script: Mutex::new(script().into()),
+        calls: AtomicUsize::new(0),
+    };
+    let host = Host {
+        runs_as: Some("task-7"),
+        ..Host::default()
+    };
+    let journal = Recorder::default();
+    let completed = run(&model, &host, &journal, Vec::new()).await;
+    let entries = journal.entries.lock().unwrap().clone();
+    let kinds: Vec<String> = entries.iter().map(kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            "model:0",
+            "task:w1:task-7",
+            "output:w1",
+            "model:1",
+            "intent:s1",
+            "task:s1:task-7",
+            "output:s1"
+        ]
+    );
+
+    for (crashed_at, called) in [
+        (2, vec!["save_note", "send_message"]),
+        (6, vec!["send_message"]),
+    ] {
+        let model = Scripted {
+            script: Mutex::new(script()[1..].to_vec().into()),
+            calls: AtomicUsize::new(0),
+        };
+        let host = Host::default();
+        let crashed = entries[..crashed_at].to_vec();
+        let resumed = run(&model, &host, &Recorder::default(), crashed).await;
+
+        let names: Vec<String> = host
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(name, _)| name.clone())
+            .collect();
+        assert_eq!(names, called);
+        assert_eq!(
+            host.tasks.lock().unwrap()[0].as_deref(),
+            Some("task-7"),
+            "the interrupted call is told which task to wait for"
+        );
+        assert_eq!(resumed.committed, completed.committed);
+    }
 }

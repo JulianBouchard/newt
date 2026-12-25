@@ -6,7 +6,7 @@ use crate::event::{Event, EventKind};
 use crate::journal::{Journal, JournalEntry};
 use crate::message::ToolCall;
 use crate::sink::EventSink;
-use crate::tools::{CallContext, ToolHost, ToolOutput};
+use crate::tools::{CallContext, Report, ToolHost, ToolOutput};
 use crate::turn::TurnContext;
 
 pub(super) async fn timed_capability(capability: &dyn Capability, call: &ToolCall) -> Timed {
@@ -15,13 +15,15 @@ pub(super) async fn timed_capability(capability: &dyn Capability, call: &ToolCal
     (crate::nul::clean_output(output), elapsed_ms(started))
 }
 
-/// Runs one host call, passing the progress it reports to the sink.
-pub(super) async fn timed_call<H: ToolHost>(
+/// Runs one host call, passing the progress it reports to the sink and the
+/// task it starts to the journal.
+pub(super) async fn timed_call<H: ToolHost, J: Journal>(
     host: &H,
     call: &ToolCall,
     call_context: &CallContext,
     context: &TurnContext<'_>,
     sink: &dyn EventSink,
+    journal: &J,
 ) -> (ToolOutput, u64) {
     let started = Instant::now();
     let (sender, mut reports) = tokio::sync::mpsc::unbounded_channel();
@@ -29,32 +31,41 @@ pub(super) async fn timed_call<H: ToolHost>(
         progress: Some(crate::tools::Progress(sender)),
         ..call_context.clone()
     };
-    let report = |message: String| {
-        sink.emit(Event::now(EventKind::ToolProgress {
+    let report = |report: Report| match report {
+        Report::Progress(message) => sink.emit(Event::now(EventKind::ToolProgress {
             session: context.ids.session.to_owned(),
             turn: context.ids.turn.to_owned(),
             call_id: call.id.clone(),
             name: call.name.clone(),
             message,
-        }));
+        })),
+        Report::Task(task) => journal.append(JournalEntry::TaskStarted {
+            call_id: call.id.clone(),
+            task,
+        }),
     };
     let running = host.call(call, &call_context);
     tokio::pin!(running);
     let output = loop {
         tokio::select! {
             biased;
-            Some(message) = reports.recv() => report(message),
+            Some(reported) = reports.recv() => report(reported),
             output = &mut running => break output,
         }
     };
-    while let Ok(message) = reports.try_recv() {
-        report(message);
+    while let Ok(reported) = reports.try_recv() {
+        report(reported);
     }
     (crate::nul::clean_output(output), elapsed_ms(started))
 }
 
-pub(super) fn call_context(context: &TurnContext<'_>, call: &ToolCall) -> CallContext {
+pub(super) fn call_context(
+    context: &TurnContext<'_>,
+    call: &ToolCall,
+    task: Option<&str>,
+) -> CallContext {
     let mut call_context = CallContext {
+        task: task.map(str::to_owned),
         idempotency_key: format!("{}:{}:{}", context.ids.session, context.ids.turn, call.id),
         traceparent: Some(crate::trace::tool_traceparent(
             context.ids.session,

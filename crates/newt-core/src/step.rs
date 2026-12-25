@@ -111,7 +111,10 @@ pub(crate) async fn run_step<M, H: ToolHost, S, J: Journal>(
     let concurrent = take_early(tool_calls, concurrent, &mut slots, early, journal);
     let contexts: Vec<CallContext> = concurrent
         .iter()
-        .map(|&slot| call_context(context, &tool_calls[slot]))
+        .map(|&slot| {
+            let call = &tool_calls[slot];
+            call_context(context, call, replay.task(&call.id))
+        })
         .collect();
     let calls: Vec<_> = concurrent
         .iter()
@@ -121,7 +124,14 @@ pub(crate) async fn run_step<M, H: ToolHost, S, J: Journal>(
             let written = written
                 .clone()
                 .filter(|_| is_new_write(call, context, replay));
-            after_written(written, host, call, call_context, context, deps.sink)
+            async move {
+                if let Some(written) = written
+                    && let Err(error) = written.await
+                {
+                    return (failure(format!("Not run: {error}")), 0);
+                }
+                timed_call(host, call, call_context, context, deps.sink, journal).await
+            }
         })
         .collect();
     let own: Vec<_> = capability
@@ -193,21 +203,4 @@ fn response_written<'a, J: Journal>(
         .iter()
         .any(|&slot| is_new_write(&tool_calls[slot], context, replay))
         .then(|| journal.flush_relaxed().shared())
-}
-
-/// Runs a host call, first waiting for `written` when it is a new write.
-async fn after_written<H: ToolHost>(
-    written: Option<Shared<impl Future<Output = Result<(), JournalError>>>>,
-    host: &H,
-    call: &ToolCall,
-    call_context: &CallContext,
-    context: &TurnContext<'_>,
-    sink: &dyn crate::sink::EventSink,
-) -> Timed {
-    if let Some(written) = written
-        && let Err(error) = written.await
-    {
-        return (failure(format!("Not run: {error}")), 0);
-    }
-    timed_call(host, call, call_context, context, sink).await
 }

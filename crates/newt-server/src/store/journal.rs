@@ -17,6 +17,7 @@ pub(crate) fn entry_kind(entry: &JournalEntry) -> &'static str {
         JournalEntry::Steered { .. } => "steered",
         JournalEntry::ModelResponse { .. } => "model_response",
         JournalEntry::OutwardIntent { .. } => "outward_intent",
+        JournalEntry::TaskStarted { .. } => "task_started",
         JournalEntry::ToolOutput { .. } => "tool_output",
         JournalEntry::Host(_) => "choice",
     }

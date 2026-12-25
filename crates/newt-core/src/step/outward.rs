@@ -42,9 +42,10 @@ pub(super) async fn run_outward<M, H: ToolHost, S, J: Journal>(
             let output = timed_call(
                 deps.host,
                 call,
-                &call_context(context, call),
+                &call_context(context, call, replay.task(&call.id)),
                 context,
                 deps.sink,
+                deps.journal,
             )
             .await;
             record_output(deps.journal, call, &output.0);

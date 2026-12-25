@@ -36,6 +36,10 @@ impl McpHost {
         let Some(remote) = self.tools.get(&call.name) else {
             return ToolOutput::error(format!("unknown tool `{}`", call.name));
         };
+        if let Some(task) = &context.task {
+            tracing::info!(server = %remote.server, tool = %call.name, task, "waiting for the task this call started before newt restarted");
+            return self.finish_task(remote, call, task, context).await;
+        }
         let Value::Object(mut arguments) = call.arguments.clone() else {
             return ToolOutput::error(format!("arguments for {} must be a JSON object", call.name));
         };
@@ -57,15 +61,11 @@ impl McpHost {
                 super::mrtr::ask(&call.name, &result)
             }
             Ok(ServerResult::CreateTaskResult(created)) => {
-                match super::mrtr::finish_task(&remote.client, created).await {
-                    Ok(result) => self.output(remote, result),
-                    Err(why) => {
-                        tracing::warn!(server = %remote.server, tool = %call.name, %why, "MCP task did not finish");
-                        ToolOutput::error(format!(
-                            "The tool call ran as a task, and {why}, so {OUTCOME_UNKNOWN}"
-                        ))
-                    }
+                let task = &created.task.task_id;
+                if let Some(progress) = &context.progress {
+                    progress.task(task);
                 }
+                self.finish_task(remote, call, task, context).await
             }
             Ok(_) => {
                 tracing::warn!(server = %remote.server, tool = %call.name, "MCP tool answered with something other than a result");
@@ -101,6 +101,25 @@ impl McpHost {
                 tracing::warn!(server = %remote.server, tool = %call.name, %error, "MCP call lost its connection");
                 ToolOutput::error(format!(
                     "The connection to the tool broke during the call, so {OUTCOME_UNKNOWN}"
+                ))
+            }
+        }
+    }
+
+    async fn finish_task(
+        &self,
+        remote: &Remote,
+        call: &ToolCall,
+        task: &str,
+        context: &CallContext,
+    ) -> ToolOutput {
+        let progress = context.progress.as_ref();
+        match super::mrtr::finish_task(&remote.client, task, self.limits.quiet, progress).await {
+            Ok(result) => self.output(remote, result),
+            Err(why) => {
+                tracing::warn!(server = %remote.server, tool = %call.name, %why, "MCP task did not finish");
+                ToolOutput::error(format!(
+                    "The tool call ran as a task, and {why}, so {OUTCOME_UNKNOWN}"
                 ))
             }
         }

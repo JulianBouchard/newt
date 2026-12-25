@@ -100,7 +100,9 @@ pub(super) fn plan_calls(
                 }
                 Some(Retention::Outward) => Plan::Outward,
                 Some(Retention::Durable)
-                    if replay.started(&call.id) && !context.idempotent.contains(&call.name) =>
+                    if replay.started(&call.id)
+                        && replay.task(&call.id).is_none()
+                        && !context.idempotent.contains(&call.name) =>
                 {
                     Plan::Done(failure(INTERRUPTED), 0)
                 }

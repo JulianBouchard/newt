@@ -27,6 +27,11 @@ pub enum JournalEntry {
     OutwardIntent {
         call_id: String,
     },
+    /// The tool's server runs the call as a task.
+    TaskStarted {
+        call_id: String,
+        task: String,
+    },
     ToolOutput {
         call_id: String,
         output: ToolOutput,
@@ -74,6 +79,7 @@ impl Journal for NoJournal {
 pub(crate) struct Replay {
     sequence: VecDeque<JournalEntry>,
     outputs: HashMap<String, ToolOutput>,
+    tasks: HashMap<String, String>,
     started: HashSet<String>,
 }
 
@@ -84,6 +90,9 @@ impl Replay {
             match entry {
                 JournalEntry::ToolOutput { call_id, output } => {
                     replay.outputs.insert(call_id, output);
+                }
+                JournalEntry::TaskStarted { call_id, task } => {
+                    replay.tasks.insert(call_id, task);
                 }
                 JournalEntry::OutwardIntent { .. } | JournalEntry::Host(_) => {}
                 ordered @ (JournalEntry::Steered { .. } | JournalEntry::ModelResponse { .. }) => {
@@ -133,6 +142,11 @@ impl Replay {
 
     pub(crate) fn output(&self, call_id: &str) -> Option<&ToolOutput> {
         self.outputs.get(call_id)
+    }
+
+    /// The task the call started before a crash.
+    pub(crate) fn task(&self, call_id: &str) -> Option<&str> {
+        self.tasks.get(call_id).map(String::as_str)
     }
 
     /// Whether the call comes from a journaled model response, so it may have
