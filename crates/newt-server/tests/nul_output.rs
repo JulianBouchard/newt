@@ -22,6 +22,7 @@ use newt_server::store::Store;
 use serde_json::json;
 use sqlx::PgPool;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
 
 struct NulWriter;
 
@@ -56,7 +57,8 @@ impl Model for NulWriter {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_nul_in_model_output_still_commits_the_turn(pool: PgPool) {
-    let (live, _listener) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
+    let (live, notifications) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
+    let _notifications = AbortOnDropHandle::new(notifications);
     let agents = Agents::from_iter([(
         "assistant",
         AgentOptions {

@@ -10,9 +10,10 @@ use newt_server::live::spawn_listener;
 use newt_server::store::{Accepted, SessionStatus, Store};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use tokio_util::task::AbortOnDropHandle;
 
-async fn start(pool: PgPool) -> String {
-    let (live, _listener) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
+async fn start(pool: PgPool) -> (String, AbortOnDropHandle<()>) {
+    let (live, notifications) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
     let state = AppState::new(
         Store::postgres(pool),
         HashMap::from([("assistant".to_owned(), "secret".to_owned())]),
@@ -21,7 +22,10 @@ async fn start(pool: PgPool) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, router(state)).await.unwrap() });
-    format!("http://{address}")
+    (
+        format!("http://{address}"),
+        AbortOnDropHandle::new(notifications),
+    )
 }
 
 fn event(id: &str, text: &str) -> Value {
@@ -40,7 +44,7 @@ async fn post(base: &str, key: &str, token: &str, body: &Value) -> reqwest::Resp
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn an_event_is_accepted_once_and_gives_one_read_receipt(pool: PgPool) {
-    let base = start(pool).await;
+    let (base, _notifications) = start(pool).await;
 
     let first = post(&base, "customer-1", "secret", &event("e1", "hi")).await;
     assert_eq!(first.status(), 202);
@@ -69,7 +73,7 @@ async fn an_event_is_accepted_once_and_gives_one_read_receipt(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn bad_tokens_unknown_agents_and_empty_messages_are_refused(pool: PgPool) {
-    let base = start(pool).await;
+    let (base, _notifications) = start(pool).await;
 
     assert_eq!(
         post(&base, "k", "wrong", &event("e1", "hi")).await.status(),
@@ -97,7 +101,7 @@ async fn bad_tokens_unknown_agents_and_empty_messages_are_refused(pool: PgPool) 
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn the_live_feed_replays_then_streams_new_events(pool: PgPool) {
-    let base = start(pool).await;
+    let (base, _notifications) = start(pool).await;
     post(&base, "customer-2", "secret", &event("e1", "first")).await;
 
     let response = reqwest::Client::new()
@@ -135,7 +139,7 @@ async fn the_live_feed_replays_then_streams_new_events(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn the_read_receipt_is_fast(pool: PgPool) {
-    let base = start(pool).await;
+    let (base, _notifications) = start(pool).await;
     post(&base, "warmup", "secret", &event("w", "warm up")).await;
 
     let mut timings = Vec::new();
@@ -161,7 +165,7 @@ async fn the_read_receipt_is_fast(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn session_keys_with_slashes_or_huge_lengths_are_refused(pool: PgPool) {
-    let base = start(pool).await;
+    let (base, _notifications) = start(pool).await;
     let long = "k".repeat(201);
     assert_eq!(
         post(&base, &long, "secret", &event("e1", "hi"))
@@ -181,7 +185,7 @@ async fn session_keys_with_slashes_or_huge_lengths_are_refused(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn an_event_body_over_two_megabytes_is_refused(pool: PgPool) {
-    let base = start(pool).await;
+    let (base, _notifications) = start(pool).await;
     let huge = "x".repeat(2 * 1024 * 1024 + 1);
     assert_eq!(
         post(&base, "k1", "secret", &event("e1", &huge))

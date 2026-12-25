@@ -16,6 +16,7 @@ use newt_server::http::{AppState, router};
 use newt_server::runner::{Runner, RunnerConfig};
 use newt_server::store::Store;
 use sqlx::PgPool;
+use tokio_util::task::AbortOnDropHandle;
 
 const TOKEN: &str = "loadtest-token";
 const SPEED: f64 = 50.0;
@@ -68,9 +69,10 @@ async fn load_against_newt_completes_every_turn_without_a_real_model(pool: PgPoo
     )
     .unwrap();
     let config = ServerConfig::load(&config_path).unwrap();
-    let (live, _listener) = newt_server::live::spawn_listener(Store::postgres(pool.clone()))
+    let (live, notifications) = newt_server::live::spawn_listener(Store::postgres(pool.clone()))
         .await
         .unwrap();
+    let _notifications = AbortOnDropHandle::new(notifications);
     let runner = Runner::builder(
         Store::postgres(pool.clone()),
         HomeBackend::new(

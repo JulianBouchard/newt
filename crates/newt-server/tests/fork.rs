@@ -7,9 +7,10 @@ use newt_server::live::spawn_listener;
 use newt_server::store::Store;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use tokio_util::task::AbortOnDropHandle;
 
-async fn start(pool: PgPool) -> String {
-    let (live, _listener) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
+async fn start(pool: PgPool) -> (String, AbortOnDropHandle<()>) {
+    let (live, notifications) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
     let state = AppState::new(
         Store::postgres(pool),
         HashMap::from([
@@ -22,7 +23,10 @@ async fn start(pool: PgPool) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, router(state)).await.unwrap() });
-    format!("http://{address}")
+    (
+        format!("http://{address}"),
+        AbortOnDropHandle::new(notifications),
+    )
 }
 
 /// Ana's session: two turns of two messages each, and a checkpoint after the
@@ -92,7 +96,7 @@ async fn texts(base: &str, agent: &str, key: &str) -> Vec<String> {
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_fork_copies_history_through_a_turn_into_a_new_session(pool: PgPool) {
     seed(&pool).await;
-    let base = start(pool.clone()).await;
+    let (base, _notifications) = start(pool.clone()).await;
 
     let (status, body) = fork(
         &base,
@@ -134,7 +138,7 @@ async fn a_fork_copies_history_through_a_turn_into_a_new_session(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_fork_refuses_an_existing_target_an_unknown_turn_and_a_foreign_agent(pool: PgPool) {
     seed(&pool).await;
-    let base = start(pool).await;
+    let (base, _notifications) = start(pool).await;
 
     assert_eq!(
         fork(&base, "secret", &json!({ "into": "ana" })).await.0,

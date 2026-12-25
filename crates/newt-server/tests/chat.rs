@@ -18,6 +18,7 @@ use newt_server::store::Store;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
 
 struct TwoStepModel {
     calls: AtomicUsize,
@@ -86,7 +87,7 @@ impl Model for TwoStepModel {
 }
 
 async fn start(pool: PgPool, streaming: bool) -> (String, impl Sized) {
-    let (live, _listener) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
+    let (live, notifications) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
     let agents = Agents::from_iter([(
         "assistant",
         AgentOptions {
@@ -121,7 +122,10 @@ async fn start(pool: PgPool, streaming: bool) -> (String, impl Sized) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, router(state)).await.unwrap() });
-    (format!("http://{address}"), loops)
+    (
+        format!("http://{address}"),
+        (loops, AbortOnDropHandle::new(notifications)),
+    )
 }
 
 fn chat_body(message_id: &str, text: &str) -> Value {
@@ -175,7 +179,7 @@ fn collapsed_types(chunks: &[String]) -> Vec<String> {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn chat_streams_one_turn_as_an_ai_sdk_ui_message_stream(pool: PgPool) {
-    let (base, _loops) = start(pool, true).await;
+    let (base, _running) = start(pool, true).await;
 
     let response = chat(&base, &chat_body("m1", "any news?")).await;
     assert_eq!(response.status(), 200);
@@ -237,7 +241,7 @@ async fn chat_streams_one_turn_as_an_ai_sdk_ui_message_stream(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn posting_the_same_message_again_replays_its_turn_without_running_another(pool: PgPool) {
-    let (base, _loops) = start(pool, true).await;
+    let (base, _running) = start(pool, true).await;
     let first = chunks(chat(&base, &chat_body("m1", "any news?")).await).await;
 
     let again = chunks(chat(&base, &chat_body("m1", "any news?")).await).await;
@@ -248,7 +252,7 @@ async fn posting_the_same_message_again_replays_its_turn_without_running_another
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn chat_is_refused_for_an_agent_that_does_not_stream(pool: PgPool) {
-    let (base, _loops) = start(pool, false).await;
+    let (base, _running) = start(pool, false).await;
 
     let response = chat(&base, &chat_body("m1", "hi")).await;
 
@@ -264,7 +268,7 @@ async fn chat_is_refused_for_an_agent_that_does_not_stream(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn chat_needs_the_agent_token_and_a_user_message(pool: PgPool) {
-    let (base, _loops) = start(pool, true).await;
+    let (base, _running) = start(pool, true).await;
     let anonymous = reqwest::Client::new()
         .post(format!("{base}/v1/agents/assistant/sessions/c1/chat"))
         .json(&chat_body("m1", "hi"))

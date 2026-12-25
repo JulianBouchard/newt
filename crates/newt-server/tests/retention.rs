@@ -9,6 +9,7 @@ use newt_server::store::LiveDetail;
 use newt_server::store::retention::{Pruned, Retention};
 use newt_server::store::{InboundEvent, Store};
 use sqlx::PgPool;
+use tokio_util::task::AbortOnDropHandle;
 
 fn event(id: &str) -> InboundEvent {
     serde_json::from_value(serde_json::json!({ "id": id, "text": "hi" })).unwrap()
@@ -87,8 +88,8 @@ async fn retention_set_to_forever_deletes_nothing(pool: PgPool) {
     assert_eq!(pruned, Pruned::default());
 }
 
-async fn start(pool: PgPool) -> String {
-    let (live, _listener) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
+async fn start(pool: PgPool) -> (String, AbortOnDropHandle<()>) {
+    let (live, notifications) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
     let state = AppState::new(
         Store::postgres(pool),
         HashMap::from([("assistant".to_owned(), "secret".to_owned())]),
@@ -97,7 +98,10 @@ async fn start(pool: PgPool) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, router(state)).await.unwrap() });
-    format!("http://{address}")
+    (
+        format!("http://{address}"),
+        AbortOnDropHandle::new(notifications),
+    )
 }
 
 async fn delete(base: &str, key: &str) -> u16 {
@@ -122,7 +126,7 @@ async fn deleting_a_session_removes_everything_stored_for_it(pool: PgPool) {
         .accept_event("assistant", "kept", &event("e1"), LiveDetail::default())
         .await
         .unwrap();
-    let base = start(pool.clone()).await;
+    let (base, _notifications) = start(pool.clone()).await;
 
     assert_eq!(delete(&base, "gone").await, 204);
 
@@ -156,7 +160,7 @@ async fn a_session_running_a_turn_is_not_deleted(pool: PgPool) {
     .execute(&pool)
     .await
     .unwrap();
-    let base = start(pool.clone()).await;
+    let (base, _notifications) = start(pool.clone()).await;
 
     assert_eq!(delete(&base, "busy").await, 409);
 
