@@ -380,6 +380,7 @@ async fn run_job(client: &ProviderClient, model: &str, job: &Job, run: u64) -> V
         builtin_tools: newt_core::tools::BuiltinTools::ALL,
         lane: Lane::Interactive,
         reset: false,
+        streams_text: false,
         compaction: None,
     };
     let started = Instant::now();

@@ -112,6 +112,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         builtin_tools: newt_core::tools::BuiltinTools::ALL,
         lane: Lane::Interactive,
         reset: false,
+        streams_text: false,
         compaction: None,
     };
     let mut history: Vec<Message> = Vec::new();

@@ -197,6 +197,7 @@ async fn run(
             builtin_tools,
             lane: Lane::Interactive,
             reset: false,
+            streams_text: false,
             compaction: None,
         },
     )
@@ -404,6 +405,7 @@ async fn a_capability_whose_tools_are_all_off_takes_no_part() {
             builtin_tools: only_end_turn,
             lane: Lane::Interactive,
             reset: false,
+            streams_text: false,
             compaction: None,
         },
     )

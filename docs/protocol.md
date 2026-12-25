@@ -653,7 +653,10 @@ How it works: the request writes `cancel_turn` (the turn id) and `cancel_request
 What happens to the events the turn held follows the failure rules (design: retries), with cancel counted as a failure that is not retried:
 
 - No outward effect happened yet: the turn's events are dead-lettered at once with the reason `cancelled`. They are consumed, so the session does not run them again, and the turn's journal is dropped. The next event starts a new turn.
-- An outward call already ran: the turn commits what it did, like any failed turn with effects, and its events are consumed.
+- An outward call or a `durable` tool already ran: the turn commits what it did, like any failed turn with effects, and its events are consumed.
+- The person had started reading the answer: an agent with `live_stream` that had written some of it commits the events and the answer up to where it stopped, so "shorter, please" still means something. Its text counts as an effect here.
+
+In every case the session's next event starts a new turn right away, with no retry backoff.
 
 This differs from shutdown, which cancels turns through the same token but leaves their events unconsumed so another instance resumes them from the journal.
 

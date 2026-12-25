@@ -242,6 +242,7 @@ impl AgentSettings {
             builtin_tools: self.builtin_tools,
             lane,
             reset,
+            streams_text: false,
             compaction: None,
         }
     }
@@ -263,6 +264,7 @@ impl AgentSettings {
             builtin_tools: self.builtin_tools,
             lane: Lane::Background,
             reset: false,
+            streams_text: false,
             compaction: Some(compaction),
         }
     }

@@ -611,6 +611,7 @@ async fn an_mcp_write_invalidates_a_page_and_the_next_read_refetches_it() {
             builtin_tools: newt_core::tools::BuiltinTools::ALL,
             lane: Lane::Interactive,
             reset: false,
+            streams_text: false,
             compaction: None,
         },
     )

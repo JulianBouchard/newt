@@ -4,7 +4,7 @@ use super::setup::initial_scratch;
 use super::{CallReport, TurnError, TurnSettings};
 use crate::image::{MAX_TURN_IMAGE_BYTES, TURN_FULL};
 use crate::journal::{JournalEntry, Replay};
-use crate::message::{Message, Part};
+use crate::message::{Message, Part, Role};
 
 /// From this model call on (counting from 0), and every [`RECITE_EVERY`]
 /// calls after, the model is reminded what the turn is answering.
@@ -16,6 +16,8 @@ const OVER_BUDGET_REPLY: &str = "This turn has spent its token budget. Finish no
 
 pub(super) struct TurnState {
     pub(super) effects: bool,
+    /// What the model call under way has written of its answer.
+    pub(super) unfinished: String,
     pub(super) replay: Replay,
     pub(super) steered: Vec<String>,
     pub(super) scratch: Vec<Message>,
@@ -44,6 +46,7 @@ impl TurnState {
         }
         Self {
             effects: false,
+            unfinished: String::new(),
             replay: Replay::new(replay),
             steered: Vec::new(),
             scratch,
@@ -72,6 +75,24 @@ impl TurnState {
             dropped |= message.fit_images(&mut 0, "the model's provider refused the request");
         }
         dropped
+    }
+
+    /// Keeps the answer of a cancelled turn as far as the person read it.
+    pub(super) fn keep_unfinished(&mut self) {
+        let unfinished = std::mem::take(&mut self.unfinished);
+        if !unfinished.trim().is_empty() {
+            self.scratch.push(Message {
+                role: Role::Assistant,
+                parts: vec![Part::text(unfinished.trim_end())],
+            });
+        }
+        self.effects |= self.scratch.iter().any(|message| {
+            message.role == Role::Assistant
+                && message
+                    .parts
+                    .iter()
+                    .any(|part| matches!(part, Part::Text { text } if !text.trim().is_empty()))
+        });
     }
 
     pub(super) fn note(&mut self, text: impl Into<String>) {

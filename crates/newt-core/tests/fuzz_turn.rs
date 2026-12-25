@@ -226,6 +226,7 @@ fn run(script: Vec<Message>, require_end_turn: bool) -> Ran {
                     builtin_tools: newt_core::tools::BuiltinTools::ALL,
                     lane: Lane::Interactive,
                     reset: false,
+                    streams_text: false,
                     compaction: None,
                 },
             )

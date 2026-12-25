@@ -123,6 +123,7 @@ async fn run(model: &Looks, images: Vec<Image>) -> TurnOutcome {
             builtin_tools: BuiltinTools::ALL,
             lane: Lane::Interactive,
             reset: false,
+            streams_text: false,
             compaction: None,
         },
     )
