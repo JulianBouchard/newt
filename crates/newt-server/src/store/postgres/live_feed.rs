@@ -1,69 +1,124 @@
+use std::collections::HashMap;
+
+use super::gather::Statement;
 use super::{LIVE_CHANNEL, PgStore};
-use crate::store::{LiveEvent, live_payload, live_topic};
+use crate::store::{LiveEvent, StoreError, live_payload};
 
 use serde_json::Value;
-use sqlx::Row as _;
 use sqlx::types::Json;
+use sqlx::{PgPool, Row as _};
 
-const APPEND_LIVE: &str = "with relaxed as (select set_config('synchronous_commit', 'off', true)), \
+/// Sessions are locked in key order, as every statement that locks several
+/// does, so two of them never wait for each other. A session appended to
+/// twice gets the frames in the order they were asked for.
+const APPEND: &str = "with relaxed as (select set_config('synchronous_commit', 'off', true)), \
+     frames as ( \
+       select asked.agent, asked.key, asked.batch, frame.event, \
+         row_number() over (partition by asked.agent, asked.key order by frame.ordinality) as nth \
+       from unnest($1::text[], $2::text[]) with ordinality as asked(agent, key, batch) \
+       join unnest($3::int8[], $4::jsonb[]) with ordinality as frame(batch, event, ordinality) \
+         on frame.batch = asked.batch), \
+     counted as (select agent, key, count(*) as frames from frames group by agent, key), \
+     held as materialized ( \
+       select s.agent, s.key, counted.frames from counted \
+       join sessions s on s.agent = counted.agent and s.key = counted.key \
+       order by s.agent, s.key for no key update of s), \
      bumped as ( \
-       update sessions set next_live_seq = next_live_seq + $3 \
-       where agent = $1 and key = $2 returning next_live_seq), \
+       update sessions s set next_live_seq = s.next_live_seq + held.frames \
+       from held where s.agent = held.agent and s.key = held.key \
+       returning s.agent, s.key, s.next_live_seq - held.frames as before), \
+     numbered as ( \
+       select frames.*, bumped.before + frames.nth as seq \
+       from frames join bumped on bumped.agent = frames.agent and bumped.key = frames.key), \
      added as ( \
        insert into live_events (agent, key, seq, event) \
-       select $1, $2, (select next_live_seq from bumped) - $3 + ordinality, event \
-       from unnest($4::jsonb[]) with ordinality as batch(event, ordinality) \
-       returning 1) \
-     select (select count(*) from relaxed), (select count(*) from added), \
-       (select next_live_seq from bumped)";
+       select agent, key, seq, event from numbered), \
+     newest as (select agent, key, batch, max(seq) as seq from numbered group by agent, key, batch) \
+     select newest.batch, newest.seq, \
+       case when ($5::bool[])[newest.batch::int4] \
+         then pg_notify($6, newest.agent || '/' || newest.key || '/' || newest.seq) end \
+     from newest, relaxed";
 
-const APPEND_LIVE_AND_NOTIFY: &str = "with relaxed as (select set_config('synchronous_commit', 'off', true)), \
-     bumped as ( \
-       update sessions set next_live_seq = next_live_seq + $3 \
-       where agent = $1 and key = $2 returning next_live_seq), \
-     added as ( \
-       insert into live_events (agent, key, seq, event) \
-       select $1, $2, (select next_live_seq from bumped) - $3 + ordinality, event \
-       from unnest($4::jsonb[]) with ordinality as batch(event, ordinality) \
-       returning 1) \
-     select (select count(*) from relaxed), (select count(*) from added), \
-       (select next_live_seq from bumped), \
-       pg_notify($5, $6 || '/' || (select next_live_seq from bumped)::text)";
+/// Frames for one session's live feed.
+#[derive(Debug)]
+pub(super) struct Frames {
+    agent: String,
+    key: String,
+    events: Vec<Value>,
+    /// Whether to tell other instances.
+    notify: bool,
+}
+
+/// Appends frames to live feeds; the sequence number of each one's last
+/// frame, or `None` when there is no such session.
+pub(super) struct AppendFrames {
+    pub(super) pool: PgPool,
+}
+
+impl Statement for AppendFrames {
+    type Work = Frames;
+    type Answer = Option<i64>;
+
+    async fn run(&self, asked: &[Frames]) -> Result<Vec<Option<i64>>, sqlx::Error> {
+        let agents: Vec<&str> = asked.iter().map(|frames| &*frames.agent).collect();
+        let keys: Vec<&str> = asked.iter().map(|frames| &*frames.key).collect();
+        let (batches, events): (Vec<i64>, Vec<Json<&Value>>) = (1..)
+            .zip(asked)
+            .flat_map(|(batch, frames)| frames.events.iter().map(move |event| (batch, Json(event))))
+            .unzip();
+        let notify: Vec<bool> = asked.iter().map(|frames| frames.notify).collect();
+        let appended = sqlx::query(APPEND)
+            .bind(agents)
+            .bind(keys)
+            .bind(batches)
+            .bind(events)
+            .bind(notify)
+            .bind(LIVE_CHANNEL)
+            .fetch_all(&self.pool)
+            .await?;
+        let last: HashMap<i64, i64> = appended
+            .iter()
+            .map(|row| Ok((row.try_get(0)?, row.try_get(1)?)))
+            .collect::<Result<_, sqlx::Error>>()?;
+        Ok((1..)
+            .zip(asked)
+            .map(|(batch, _)| last.get(&batch).copied())
+            .collect())
+    }
+}
 
 impl PgStore {
     /// Appends frames to a session's live feed and returns the sequence number
     /// of the last one, or `None` when there was nothing to append.
     pub(super) async fn append_live(
         &self,
-        agent: &str,
-        key: &str,
+        agent: String,
+        key: String,
         events: Vec<Value>,
         notify_remote: bool,
-    ) -> Result<Option<i64>, sqlx::Error> {
+    ) -> Result<Option<i64>, StoreError> {
         if events.is_empty() {
             return Ok(None);
         }
-        let count = i64::try_from(events.len()).unwrap_or(i64::MAX);
-        let events: Vec<Json<Value>> = events.into_iter().map(Json).collect();
-        let statement = if notify_remote {
-            APPEND_LIVE_AND_NOTIFY
-        } else {
-            APPEND_LIVE
-        };
-        let mut query = sqlx::query(statement)
-            .bind(agent)
-            .bind(key)
-            .bind(count)
-            .bind(events);
-        if notify_remote {
-            query = query.bind(LIVE_CHANNEL).bind(live_topic(agent, key));
-        }
-        let last: i64 = query.fetch_one(&self.pool).await?.try_get(2)?;
-        Ok(Some(last))
+        let last = self
+            .live
+            .submit(Frames {
+                agent,
+                key,
+                events,
+                notify: notify_remote && !self.embedded,
+            })
+            .await?;
+        last.map(Some)
+            .ok_or_else(|| StoreError::new("no such session"))
     }
 
-    /// Tells other instances that a session's live feed has frames up to `seq`.
+    /// Tells other instances that a session's live feed has frames up to
+    /// `seq`. An embedded Postgres has no other instances.
     pub(super) async fn notify(&self, agent: &str, key: &str, seq: i64) -> Result<(), sqlx::Error> {
+        if self.embedded {
+            return Ok(());
+        }
         sqlx::query("select pg_notify($1, $2)")
             .bind(LIVE_CHANNEL)
             .bind(live_payload(agent, key, seq))

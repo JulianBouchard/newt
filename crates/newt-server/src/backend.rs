@@ -247,7 +247,9 @@ impl AgentSettings {
     }
 
     /// The settings of a compaction turn: in the background, at the agent's
-    /// effort throughout, with no token budget, recitation or `end_turn`.
+    /// effort throughout, with no token budget or recitation. It ends with
+    /// `checkpoint`, and offers the same tools as any turn, so the cached
+    /// prompt holds.
     pub fn compaction<'a>(&'a self, compaction: Compaction<'a>) -> TurnSettings<'a> {
         TurnSettings {
             model: &self.model,
@@ -257,7 +259,7 @@ impl AgentSettings {
             max_model_calls: self.max_model_calls,
             max_turn_tokens: None,
             recite: false,
-            require_end_turn: false,
+            require_end_turn: self.require_end_turn,
             builtin_tools: self.builtin_tools,
             lane: Lane::Background,
             reset: false,

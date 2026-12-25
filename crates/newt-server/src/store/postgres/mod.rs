@@ -9,6 +9,7 @@ pub mod db;
 #[cfg(feature = "embedded-postgres")]
 pub(crate) mod embedded;
 mod fork;
+mod gather;
 mod journal;
 mod live_feed;
 mod notes;
@@ -38,6 +39,10 @@ use super::{
     AcceptError, Accepted, Connections, InboundEvent, LiveDetail, LiveEvent, Notifications,
     PendingCaps, SessionStatus, Storage, Store, StoreError,
 };
+use gather::{Gather, Statement};
+use journal::AppendJournal;
+use live_feed::AppendFrames;
+
 use crate::sessions::{CommitError, Lease, Owned, PendingEvent, TurnCommit, TurnEnd};
 
 pub const LIVE_CHANNEL: &str = "newt_live";
@@ -68,19 +73,37 @@ impl From<sqlx::Error> for ForkError {
     }
 }
 
+/// Statements of one kind on their way at once. More work than that shares
+/// the next one, and most of the pool stays free for turn starts and commits.
+const LANES: usize = 2;
+
 #[derive(Debug, Clone)]
 pub struct PgStore {
     pool: PgPool,
     max_pending: PendingCaps,
     embedded: bool,
+    journal: Gather<AppendJournal>,
+    durable_journal: Gather<AppendJournal>,
+    live: Gather<AppendFrames>,
+    wal: Gather<FlushWal>,
 }
 
 impl PgStore {
+    /// A store on `pool`. Call it inside a tokio runtime, which runs its
+    /// shared statements.
     pub fn new(pool: PgPool) -> Self {
+        let journal = |durable| AppendJournal {
+            pool: pool.clone(),
+            durable,
+        };
         Self {
-            pool,
             max_pending: PendingCaps::default(),
             embedded: false,
+            journal: Gather::start(journal(false), LANES),
+            durable_journal: Gather::start(journal(true), LANES),
+            live: Gather::start(AppendFrames { pool: pool.clone() }, LANES),
+            wal: Gather::start(FlushWal { pool: pool.clone() }, 1),
+            pool,
         }
     }
 
@@ -97,6 +120,24 @@ impl PgStore {
     pub fn with_max_pending(mut self, caps: HashMap<String, usize>) -> Self {
         self.max_pending = PendingCaps::new(caps);
         self
+    }
+}
+
+/// Writes the WAL, with every commit made before it, to disk. Callers share
+/// it: a flush that starts after they asked covers what they committed.
+struct FlushWal {
+    pool: PgPool,
+}
+
+impl Statement for FlushWal {
+    type Work = ();
+    type Answer = ();
+
+    async fn run(&self, callers: &[()]) -> Result<Vec<()>, sqlx::Error> {
+        sqlx::query("select pg_logical_emit_message(false, 'newt', '', true)")
+            .execute(&self.pool)
+            .await?;
+        Ok(callers.to_vec())
     }
 }
 
@@ -131,15 +172,11 @@ impl Storage for PgStore {
     /// A Postgres server of its own outlives newt, so there is nothing to do;
     /// an embedded one flushes its WAL, which holds every commit so far.
     fn flush(&self) -> Owned<()> {
-        let pool = self.embedded.then(|| self.pool.clone());
-        Box::pin(async move {
-            if let Some(pool) = pool {
-                sqlx::query("select pg_logical_emit_message(false, 'newt', '', true)")
-                    .execute(&pool)
-                    .await?;
-            }
-            Ok(())
-        })
+        if self.embedded {
+            Box::pin(self.wal.submit(()))
+        } else {
+            Box::pin(async { Ok(()) })
+        }
     }
 
     fn connections(&self) -> Connections {
@@ -335,11 +372,7 @@ impl Storage for PgStore {
     ) -> Owned<Option<i64>> {
         let store = self.clone();
         let (agent, key) = (agent.to_owned(), key.to_owned());
-        Box::pin(async move {
-            Ok(store
-                .append_live(&agent, &key, events, notify_remote)
-                .await?)
-        })
+        Box::pin(async move { store.append_live(agent, key, events, notify_remote).await })
     }
 
     fn notify_live(&self, agent: &str, key: &str, seq: i64) -> Owned<()> {

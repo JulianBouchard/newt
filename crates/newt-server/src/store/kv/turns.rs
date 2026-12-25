@@ -6,7 +6,7 @@ use std::time::Duration;
 use newt_core::checkpoint::Checkpoint;
 use newt_core::journal::JournalEntry;
 use newt_core::message::Message;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::rows::{
     self, CheckpointRow, InboxRow, JournalRow, NewHistoryRow, after_seconds, now_ms,
@@ -87,38 +87,81 @@ fn append_history(
     Ok(seq)
 }
 
-impl KvStore {
-    pub(super) async fn next_turn_or_release(&self, lease: Lease) -> Result<NextTurn, StoreError> {
-        let (released, journal, inbox, state) = self
-            .write(true, move |write| {
-                let (agent, key) = (lease.agent.as_str(), lease.key.as_str());
-                let session = rows::session(&*write, agent, key)?;
-                let journal = rows::journal(&*write, agent, key)?;
-                let Some(mut session) = session else {
-                    return Ok((false, journal, Vec::new(), None));
-                };
-                if session.holds(&lease) && session.pending == 0 && journal.is_empty() {
-                    session.release();
-                    rows::put_session(write, agent, key, &session)?;
-                    return Ok((true, journal, Vec::new(), None));
-                }
-                let mut inbox = rows::pending(&*write, agent, key)?;
-                for row in journal.iter().filter(|row| row.kind == "start") {
-                    let ids: Vec<i64> = serde_json::from_value(row.payload["inbox_ids"].clone())
-                        .map_err(StoreError::new)?;
-                    for id in ids {
-                        if !inbox.iter().any(|pending| pending.id == id) {
-                            inbox.extend(rows::inbox_row(&*write, agent, key, id)?);
-                        }
-                    }
-                }
-                inbox.sort_by_key(|row| row.id);
-                Ok((false, journal, inbox, session.provider_state))
-            })
-            .await?;
-        if released {
-            return Ok(NextTurn::Idle { released: true });
+/// What a session's next turn starts from.
+#[derive(Default)]
+struct Waiting {
+    journal: Vec<JournalRow>,
+    /// Unconsumed events, and those an unfinished turn already took.
+    inbox: Vec<InboxRow>,
+    state: Option<Value>,
+    /// The lease holds and nothing waits, so the session can be released.
+    idle: bool,
+}
+
+impl Waiting {
+    fn read(read: &dyn Read, lease: &Lease) -> Result<Self, StoreError> {
+        let (agent, key) = (lease.agent.as_str(), lease.key.as_str());
+        let Some(session) = rows::session(read, agent, key)? else {
+            return Ok(Self::default());
+        };
+        let journal = rows::journal(read, agent, key)?;
+        if session.holds(lease) && session.pending == 0 && journal.is_empty() {
+            return Ok(Self {
+                idle: true,
+                ..Self::default()
+            });
         }
+        let mut inbox = rows::pending(read, agent, key)?;
+        for row in journal.iter().filter(|row| row.kind == "start") {
+            let ids: Vec<i64> = serde_json::from_value(row.payload["inbox_ids"].clone())
+                .map_err(StoreError::new)?;
+            for id in ids {
+                if !inbox.iter().any(|pending| pending.id == id) {
+                    inbox.extend(rows::inbox_row(read, agent, key, id)?);
+                }
+            }
+        }
+        inbox.sort_by_key(|row| row.id);
+        Ok(Self {
+            journal,
+            inbox,
+            state: session.provider_state,
+            idle: false,
+        })
+    }
+}
+
+impl KvStore {
+    /// Reads the next turn's work from a snapshot. Only a session that looks
+    /// idle goes through the writer, which looks again and releases it.
+    pub(super) async fn next_turn_or_release(&self, lease: Lease) -> Result<NextTurn, StoreError> {
+        let held = lease.clone();
+        let mut waiting = self
+            .blocking(move |store| store.read(|read| Waiting::read(read, &held)))
+            .await?;
+        if waiting.idle {
+            waiting = self
+                .write(true, move |write| {
+                    let waiting = Waiting::read(&*write, &lease)?;
+                    if waiting.idle
+                        && let Some(mut session) = rows::session(&*write, &lease.agent, &lease.key)?
+                    {
+                        session.release();
+                        rows::put_session(write, &lease.agent, &lease.key, &session)?;
+                    }
+                    Ok::<_, StoreError>(waiting)
+                })
+                .await?;
+            if waiting.idle {
+                return Ok(NextTurn::Idle { released: true });
+            }
+        }
+        let Waiting {
+            journal,
+            inbox,
+            state,
+            ..
+        } = waiting;
         let journal = journal
             .into_iter()
             .map(|row| (row.turn_id, row.seq, row.kind, row.payload))
@@ -155,22 +198,22 @@ impl KvStore {
     ) -> Result<Option<Begun>, StoreError> {
         let (agent, key) = (lease.agent.clone(), lease.key.clone());
         if fresh {
+            let (row_key, row) = encode_journal_row(
+                &lease,
+                &JournalRow {
+                    turn_id,
+                    seq: 0,
+                    kind: "start".to_owned(),
+                    payload: json!({ "inbox_ids": inbox_ids }),
+                    created_at: now_ms(),
+                },
+            )?;
             let started = self
                 .write(true, move |write| {
                     let holds = rows::session(&*write, &lease.agent, &lease.key)?
                         .is_some_and(|session| session.holds(&lease));
                     if holds {
-                        put_journal_row(
-                            write,
-                            &lease,
-                            &JournalRow {
-                                turn_id,
-                                seq: 0,
-                                kind: "start".to_owned(),
-                                payload: json!({ "inbox_ids": inbox_ids }),
-                                created_at: now_ms(),
-                            },
-                        )?;
+                        put_journal_row(write, &row_key, &row)?;
                     }
                     Ok(holds)
                 })
@@ -192,27 +235,31 @@ impl KvStore {
         entries: Vec<JournalEntry>,
         durable: bool,
     ) -> Result<bool, StoreError> {
-        self.write(durable, move |write| {
-            let holds = rows::session(&*write, &lease.agent, &lease.key)?
-                .is_some_and(|session| session.holds(&lease));
-            if !holds {
-                return Ok(false);
-            }
-            let now = now_ms();
-            for (seq, entry) in (first_seq..).zip(&entries) {
-                put_journal_row(
-                    write,
+        let now = now_ms();
+        let rows = (first_seq..)
+            .zip(entries)
+            .map(|(seq, entry)| {
+                encode_journal_row(
                     &lease,
                     &JournalRow {
                         turn_id: turn_id.clone(),
                         seq,
-                        kind: entry_kind(entry).to_owned(),
+                        kind: entry_kind(&entry).to_owned(),
                         payload: serde_json::to_value(entry).map_err(StoreError::new)?,
                         created_at: now,
                     },
-                )?;
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        self.write(durable, move |write| {
+            let holds = rows::session(&*write, &lease.agent, &lease.key)?
+                .is_some_and(|session| session.holds(&lease));
+            if holds {
+                for (key, row) in &rows {
+                    put_journal_row(write, key, row)?;
+                }
             }
-            Ok(true)
+            Ok(holds)
         })
         .await
     }
@@ -380,18 +427,20 @@ impl KvStore {
     }
 }
 
+/// A journal row's key and bytes, made before the write is queued so the
+/// writer thread does not spend its time on them.
+fn encode_journal_row(lease: &Lease, row: &JournalRow) -> Result<(Vec<u8>, Vec<u8>), StoreError> {
+    let key = keys::journal(&lease.agent, &lease.key, &row.turn_id, row.seq);
+    Ok((key, rows::encode(row)?))
+}
+
 /// Writes a journal row; a row already at that turn and seq is an error, as
 /// the Postgres primary key makes it.
-fn put_journal_row(
-    write: &mut dyn Write,
-    lease: &Lease,
-    row: &JournalRow,
-) -> Result<(), StoreError> {
-    let row_key = keys::journal(&lease.agent, &lease.key, &row.turn_id, row.seq);
-    if write.get(&row_key)?.is_some() {
+fn put_journal_row(write: &mut dyn Write, key: &[u8], row: &[u8]) -> Result<(), StoreError> {
+    if write.get(key)?.is_some() {
         return Err(StoreError::new(
             "a journal row at that turn and seq already exists",
         ));
     }
-    rows::put(write, &row_key, row)
+    write.put(key, row)
 }

@@ -10,6 +10,21 @@ pub mod config;
 pub mod models;
 pub mod mods;
 
+/// The system's allocator, where jemalloc does not build.
+#[cfg(target_env = "msvc")]
+pub use std::alloc::System as Allocator;
+/// The allocator every newt binary runs on. A busy newt builds and drops
+/// whole prompts on many threads at once, which jemalloc does with about a
+/// quarter less CPU per turn than the system's allocator. A binary of your
+/// own takes it with:
+///
+/// ```
+/// #[global_allocator]
+/// static ALLOCATOR: newt::Allocator = newt::Allocator;
+/// ```
+#[cfg(not(target_env = "msvc"))]
+pub use tikv_jemallocator::Jemalloc as Allocator;
+
 pub use newt_core;
 pub use newt_otlp;
 pub use newt_server;

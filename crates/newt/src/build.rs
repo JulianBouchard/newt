@@ -298,7 +298,7 @@ fn main_rs(mods: &[ModCrate]) -> String {
         with.push_str("::newt_mod())\n");
     }
     format!(
-        "#[tokio::main]\nasync fn main() -> anyhow::Result<()> {{\n    newt::app::Newt::from_env()?\n{with}        .serve()\n        .await\n}}\n"
+        "#[global_allocator]\nstatic ALLOCATOR: newt::Allocator = newt::Allocator;\n\n#[tokio::main]\nasync fn main() -> anyhow::Result<()> {{\n    newt::app::Newt::from_env()?\n{with}        .serve()\n        .await\n}}\n"
     )
 }
 

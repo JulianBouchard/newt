@@ -5,10 +5,10 @@
 
 use time::OffsetDateTime;
 
-use crate::prompt::fnv1a;
+use crate::prompt::fnv1a_hex;
 
 fn hex64(parts: &[&str]) -> String {
-    format!("{:016x}", fnv1a(parts.join("\u{0}").as_bytes()))
+    fnv1a_hex(parts.join("\u{0}").as_bytes())
 }
 
 /// The attempt a turn's trace belongs to: when it started.

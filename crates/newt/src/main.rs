@@ -2,6 +2,9 @@
 //! in. A newt with mods is the same line with `.with(...)` for each, which
 //! `newt build` writes and builds.
 
+#[global_allocator]
+static ALLOCATOR: newt::Allocator = newt::Allocator;
+
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|command| command == "build") {

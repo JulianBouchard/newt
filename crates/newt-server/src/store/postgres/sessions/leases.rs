@@ -98,7 +98,9 @@ impl PgStore {
     }
 
     /// Renews the leases of the running sessions and returns the ones with a
-    /// cancel requested: their agent, key and the turn it names.
+    /// cancel requested: their agent, key and the turn it names. Sessions are
+    /// locked in key order, as every statement that locks several does, so
+    /// two of them never wait for each other.
     pub(in crate::store::postgres) fn heartbeat(
         &self,
         owner: &str,
@@ -110,10 +112,14 @@ impl PgStore {
         let (agents, keys): (Vec<String>, Vec<String>) = running.into_iter().unzip();
         Box::pin(async move {
             let renewed: Vec<(String, String, Option<String>)> = sqlx::query_as(
-                "update sessions set lease_expires_at = now() + make_interval(secs => $2) \
-                 where lease_owner = $1 \
-                   and (agent, key) in (select * from unnest($3::text[], $4::text[])) \
-                 returning agent, key, cancel_turn",
+                "with held as materialized ( \
+                   select agent, key from sessions \
+                   where lease_owner = $1 \
+                     and (agent, key) in (select * from unnest($3::text[], $4::text[])) \
+                   order by agent, key for no key update) \
+                 update sessions s set lease_expires_at = now() + make_interval(secs => $2) \
+                 from held where s.agent = held.agent and s.key = held.key \
+                 returning s.agent, s.key, s.cancel_turn",
             )
             .bind(&owner)
             .bind(seconds(ttl))
