@@ -4,16 +4,20 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
-Make the newt that fits: `newt loadout` and the [Customize page](https://newt.julianbouchard.com/customize/) turn a choice of memory, store, durability, recovery and observability into a `server.toml` and the binary for it. And newt does more with the same machine at every durability setting, with the same guarantees. Configs and the event API stay compatible.
+Pick the parts of your newt: `newt loadout` and the [Customize page](https://newt.julianbouchard.com/customize/) turn your choice of memory, store, durability, retries and tracing into a `server.toml`. newt is also about twice as fast on the same machine. Your configs and the event API work as before.
 
 ### Added
 
-- **`newt loadout`** writes a `server.toml` from parts: a brain (memory), a backpack (store), a skin (durability), a tail (what happens to a failing turn), footprints (observability), a model and mods. It refuses parts that do not fit together, and prints the variables to set and either the release that runs the choice or the `newt build` command that makes it. `--list` shows the parts, `--json` gives them to a program. The Customize page in the docs does the same with a newt you dress.
+- **`newt loadout`** writes a `server.toml` from the parts you pick: memory, store, durability, what happens to a failing turn, observability, model and mods. It tells you when two parts don't fit, which variables to set, and how to get a newt that runs your choice. `--list` shows the parts, and `--json` prints them for a program. The Customize page does the same in your browser.
 
-- **`durability = "glass"`**: the least protection newt has, for the most speed. `relaxed`, no turn journal (no call waits for the store, and a crash runs an unfinished turn again from its events, writes and sends included), and `embedded` Postgres without `fsync` (an OS crash or power cut can corrupt it). A turn still commits all or nothing, and a clean stop still loses nothing.
+- **`durability = "glass"`**: the fastest newt, and the one that protects you least. It's `relaxed` without a journal of the running turn, and `embedded` Postgres runs without `fsync`. After a crash an unfinished turn starts over, so what it wrote or sent happens again, and a power cut can damage `embedded` Postgres. Stopping newt normally loses nothing.
   - **Library users:** `RunnerConfig::journal` (on by default), `TurnJournal::off` and the `fsync` argument of `Embedded::start`.
-- **`[database] memory = true`** keeps everything in newt's memory, gone when newt stops: for trying newt and for tests. With `glass`, nothing a turn does waits for a disk.
-- **`[agents.<name>] memory`** picks what an agent keeps beyond its conversation: `"remember"`, the default and what newt did before; `"none"`; `"notes"`, a `memory` tool that edits a profile of the person and notes on them, at most 1,375 and 2,200 characters, kept outside history. Every checkpoint carries the notes word for word, so compaction never rewrites them, and they reach the prompt only with a checkpoint, so the cached prefix holds. Notes belong to one session, so one person's never reach another's. Or `"notes+"`: `notes`, a `search_history` tool over the whole conversation, compacted parts included, and a review of the notes every ten turns, which costs model calls and keeps nothing but the notes.
+- **`[database] memory = true`** keeps everything in memory, and it's gone when newt stops. For trying newt and for tests.
+- **`[agents.<name>] memory`** picks what an agent keeps besides the conversation:
+  - `"remember"` is the default and what newt did before.
+  - `"none"` gives it no memory tool.
+  - `"notes"` gives it a profile of the person and notes, which it edits with a `memory` tool. They're kept word for word when a long conversation is summed up.
+  - `"notes+"` adds a `search_history` tool over the whole conversation, and a review of the notes every ten turns, which costs model calls.
   - **Library users:** `MemoryLevel` in `AgentOptions`; `Storage::{notes, set_notes, conversation}`, which a store in a mod now has to implement (the storage contract covers all three); `Checkpoint::notes`.
 - **redb in the released binaries and the image**, so `[database] redb` needs no build of your own. sled still does: `newt build --features sled`, which no longer needs a mod.
 
@@ -41,14 +45,14 @@ Make the newt that fits: `newt loadout` and the [Customize page](https://newt.ju
 
 ### Changed
 
-- **1.5 to 2 times the turns a second on the same machine**, from the changes below. At 1,000 busy sessions on 2 CPUs, with a model sped up 1,000 times, `embedded` with `relaxed`, the recommended store, went from 117 to 218 turns a second at 8.4 ms of CPU a turn instead of 14.1, and a turn starts 28 ms after its event at the median instead of 2 s. redb `relaxed` went from 157 to 258, `embedded` `full` from 106 to 217. The container's peak memory grew by 130 to 345 MiB in the same runs, and redb with a journal starts turns later when saturated (186 ms instead of 39 with `relaxed`, 370 instead of 101 with `full`), though they end sooner. Every store and setting is in `docs/storage.md`.
+- **About twice the turns a second on the same machine.** With 1,000 busy sessions on 2 CPUs and a model sped up 1,000 times, `embedded` with `relaxed` went from 117 to 218 turns a second. A turn now starts 28 ms after its event at the median, where it took 2 s. Two things got worse in the same runs: newt's peak memory grew by 130 to 345 MiB, and turns on redb start later when the machine is full, though they end sooner. The numbers for every store are in `docs/storage.md`.
 - **The embedded stores do less on their writer thread**: a turn's work is read from a snapshot and its journal is encoded before the write is queued.
-- **newt runs on jemalloc**, except on Windows. A busy newt builds and drops whole prompts on many threads at once, and the system's allocator spent about a quarter of newt's CPU per turn on that.
+- **newt uses the jemalloc allocator**, except on Windows. The system's own took about a quarter of newt's CPU per turn when many sessions were busy.
   - **Library users:** `newt::Allocator`, for a binary of your own; `newt build` sets it. It needs a newt of 2.9.0 or later under `--newt`.
-- **Busy sessions share Postgres statements.** Journal writes, live frames and the WAL flush before a durable call each took a connection and a round trip per session. Now those that wait at the same time go in one statement, at most two of a kind at once. Each session's journal entries are checked against its own lease, and a turn still waits for its own journal as before.
+- **Busy sessions share Postgres statements.** Journal writes, live frames and the flush before a durable call took a round trip for each session. Now the ones that wait at the same time go together. A turn still waits for its own journal, as before.
   - **Library users:** `PgStore::new` has to run inside a tokio runtime.
 - **Library users: what differs per agent is in one place.** `RunnerBuilder::agents` and `AppState::agents` take `newt_server::agents::Agents`, an `AgentOptions` for each agent. It replaces `live_stream` on the builder, and `live_stream` and `live_meta` on `AppState`. `AppState::new` fills in the rest, so a new field no longer breaks your code.
-- **Request bodies are written straight from the prompt.** newt copied every message into a JSON tree first, and once more for each fingerprint. The JSON is the same but for the order of its keys; the fingerprints are the same.
+- **Request bodies are written straight from the prompt**, without copying every message first. The JSON is the same except for the order of its keys.
 - **A compaction reuses the cached prompt of an agent with `require_end_turn`.** It described `end_turn` differently than the turns before it, so the provider read the whole prompt again.
 - **Forking a session no longer holds up its turns** on Postgres while a long history is copied.
 

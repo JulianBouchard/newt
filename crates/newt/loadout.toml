@@ -157,24 +157,24 @@ config.database = ['durability = "glass"']
 id = "tail"
 title = "Tail"
 about = "What happens when a turn keeps failing. If it already did something outside your system, like sending a message, newt always tries again."
-default = "regrow"
+default = "5-tries"
 
 [[slot.part]]
-id = "drop"
+id = "1-try"
 title = "1 try"
 spec = "then it gives up"
 about = "If a turn fails once, newt gives up and sets its events aside as dead letters."
 config.runner = ["give_up_after = 1"]
 
 [[slot.part]]
-id = "regrow"
+id = "5-tries"
 title = "5 tries"
 spec = "with longer pauses"
 about = "newt tries five times and waits longer each time. Then it sets the events aside as dead letters."
 config.runner = ["give_up_after = 5"]
 
 [[slot.part]]
-id = "stubborn"
+id = "20-tries"
 title = "20 tries"
 spec = "over about an hour"
 about = "newt keeps trying for about an hour before it sets the events aside."
