@@ -665,7 +665,7 @@ The body is optional and `turn` is optional. Without it, the request cancels wha
 
 | Status | `code` | Meaning |
 |---|---|---|
-| 202 `{ "turn": "<turn id>" }` | | The request is recorded for that turn and every instance was told. The turn stops at its next check, the live feed gets `turn_failed` with `"reason": "cancelled"`, and the lease is released. The answer does not wait for the turn to stop. A repeat for the same turn answers 202 again and still cancels the turn once. |
+| 202 `{ "turn": "<turn id>" }` | | The request is recorded for that turn and every instance was told. The turn stops: a model call and a call of an `ephemeral` tool end at once (its server gets `notifications/cancelled`), a `durable` or `outward` call that is running is waited for, so newt knows what it did. Then the live feed gets `turn_failed` with `"reason": "cancelled"`, and the lease is released. The answer does not wait for the turn to stop. A repeat for the same turn answers 202 again and still cancels the turn once. |
 | 404 | `not_found` | No such session. |
 | 409 | `turn_not_running` | No turn holds the session's lease right now (it is idle, between turns, or its owner died and the lease expired), or `turn` was given and is not the running turn. Nothing is recorded. |
 

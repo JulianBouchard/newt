@@ -4,6 +4,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use super::coalesce::{TextCoalescer, ToolInputs};
 use super::state::TurnState;
 use super::{TurnContext, TurnDeps, TurnError};
+use futures_util::StreamExt;
+
 use crate::event::{Event, EventKind};
 use crate::journal::{Journal, JournalEntry, Replay};
 use crate::message::Message;
@@ -155,7 +157,7 @@ pub(super) async fn call_model<M: Model, H: ToolHost, S: Steering, J: Journal>(
                         running.push(started);
                     }
                 }
-                Some((id, output)) = futures_util::StreamExt::next(&mut running), if !running.is_empty() => {
+                Some((id, output)) = running.next(), if !running.is_empty() => {
                     early.insert(id, output);
                 }
                 () = &mut arrived, if listening => {
@@ -176,7 +178,7 @@ pub(super) async fn call_model<M: Model, H: ToolHost, S: Steering, J: Journal>(
     text.flush(&emit_text);
     inputs.flush_all(&emit_input);
     let response = call_outcome(sink, ids, call, result)?;
-    while let Some((id, output)) = futures_util::StreamExt::next(&mut running).await {
+    while let Some(Some((id, output))) = deps.cancel.run_until_cancelled(running.next()).await {
         early.insert(id, output);
     }
     Ok(CallResult::Response(Box::new(response), early))

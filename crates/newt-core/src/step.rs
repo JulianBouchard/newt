@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use futures_util::FutureExt;
 use futures_util::future::{Shared, join_all};
 use futures_util::stream::{self, StreamExt};
+use tokio_util::sync::CancellationToken;
 
 use crate::checkpoint::Checkpoint;
 use crate::journal::{Journal, JournalError, Replay};
@@ -130,7 +131,12 @@ pub(crate) async fn run_step<M, H: ToolHost, S, J: Journal>(
                 {
                     return (failure(format!("Not run: {error}")), 0);
                 }
-                timed_call(host, call, call_context, context, deps.sink, journal).await
+                let running = timed_call(host, call, call_context, context, deps.sink, journal);
+                if context.retention.get(&call.name) == Some(&Retention::Ephemeral) {
+                    unless_stopped(running, deps.cancel).await
+                } else {
+                    running.await
+                }
             }
         })
         .collect();
@@ -178,6 +184,16 @@ pub(crate) async fn run_step<M, H: ToolHost, S, J: Journal>(
     let mut outcome = finish_step(tool_calls, outputs, end, context, deps.sink);
     outcome.checkpoint = checkpoint;
     outcome
+}
+
+/// Runs a call that only reads, as long as the turn is not stopped. A stopped
+/// call is not journaled, so a turn that a shutdown stopped makes it again when
+/// it resumes.
+async fn unless_stopped(call: impl Future<Output = Timed>, stop: &CancellationToken) -> Timed {
+    stop.run_until_cancelled(call).await.unwrap_or_else(|| {
+        let why = "Not finished: the turn was stopped while this call ran.";
+        (failure(why), 0)
+    })
 }
 
 /// A `durable` call that no earlier attempt of this turn can have run. It runs
