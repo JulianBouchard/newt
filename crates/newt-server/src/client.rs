@@ -60,6 +60,14 @@ pub struct Status {
     pub live_seq: i64,
 }
 
+impl Status {
+    /// No events wait and no turn runs, so everything done so far is in
+    /// history.
+    pub fn is_idle(&self) -> bool {
+        self.pending_events == 0 && self.lease_owner.is_none()
+    }
+}
+
 #[derive(Debug, Deserialize)]
 struct Entry {
     turn: String,
@@ -237,8 +245,7 @@ impl Client {
         loop {
             tokio::time::sleep(POLL).await;
             if let Some(status) = self.status(session).await?
-                && status.pending_events == 0
-                && status.lease_owner.is_none()
+                && status.is_idle()
             {
                 return Ok(status);
             }
@@ -251,9 +258,14 @@ impl Client {
         }
     }
 
-    /// The live feed from its first frame, to read as it arrives.
-    pub async fn live(&self, session: &SessionRef) -> anyhow::Result<reqwest::Response> {
-        let url = self.url(session, "/live");
+    /// The live feed's frames past the one numbered `after`, to read as they
+    /// arrive.
+    pub async fn live(
+        &self,
+        session: &SessionRef,
+        after: i64,
+    ) -> anyhow::Result<reqwest::Response> {
+        let url = self.url(session, &format!("/live?cursor={after}"));
         let request = self.http.get(&url).bearer_auth(&self.token);
         Ok(request.send().await?.error_for_status()?)
     }

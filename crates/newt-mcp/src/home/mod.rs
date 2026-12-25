@@ -51,6 +51,11 @@ impl HomeBackend {
         }
     }
 
+    /// Connects to the agent's servers, and says what keeps it from running.
+    pub async fn check(&self, agent: &str) -> Result<(), String> {
+        self.load(agent).await.map(|_| ())
+    }
+
     /// The agent's connected servers and settings, reconnecting when the
     /// toolset went stale.
     async fn load(&self, agent: &str) -> Result<Arc<Loaded>, String> {

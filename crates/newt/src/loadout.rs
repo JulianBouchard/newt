@@ -10,6 +10,7 @@ use anyhow::{Context, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::build::NEWT_GIT;
+use crate::config::ServerConfig;
 
 const USAGE: &str = "usage: newt loadout [--SLOT PART]... [--mod MOD]... [--out PATH]
        newt loadout --list | --json
@@ -315,6 +316,41 @@ impl<'a> Loadout<'a> {
     }
 }
 
+/// The config of a newt that lives as long as one `newt chat`: agent
+/// `assistant` at `mcp`, everything in memory and one attempt per turn.
+/// `model` is a part of the model slot, and the model's own name after a `:`
+/// if not the part's.
+pub(crate) fn for_chat(model: &str, mcp: &str, token_env: &str) -> anyhow::Result<ServerConfig> {
+    let (part, name) = match model.split_once(':') {
+        Some((part, name)) => (part, Some(name)),
+        None => (model, None),
+    };
+    let chosen = [
+        ("backpack", "memory"),
+        ("skin", "glass"),
+        ("tail", "drop"),
+        ("footprints", "none"),
+        ("model", part),
+    ];
+    let chosen = chosen
+        .map(|(slot, part)| (slot.to_owned(), part.to_owned()))
+        .into();
+    let catalogue = Catalogue::read()?;
+    let written = Loadout::assemble(&catalogue, &chosen, &BTreeSet::new())?.server_toml();
+    let mut config = ServerConfig::parse(&written)?;
+    for agent in config.agents.values_mut() {
+        mcp.clone_into(&mut agent.mcp);
+        token_env.clone_into(&mut agent.token_env);
+        agent.live_stream = true;
+    }
+    for route in config.routes.values_mut() {
+        if let Some(name) = name {
+            name.clone_into(&mut route.model);
+        }
+    }
+    Ok(config)
+}
+
 fn find<'a>(parts: &'a [Part], id: &str) -> anyhow::Result<&'a Part> {
     parts.iter().find(|part| part.id == id).with_context(|| {
         let known: Vec<&str> = parts.iter().map(|part| part.id.as_str()).collect();
@@ -401,7 +437,6 @@ mod tests {
     #![expect(clippy::unwrap_used, reason = "tests fail loudly on setup errors")]
 
     use super::*;
-    use crate::config::ServerConfig;
 
     fn args(line: &str) -> Vec<String> {
         line.split_whitespace().map(str::to_owned).collect()
@@ -441,6 +476,14 @@ mod tests {
             accepted += 1;
         }
         assert!(accepted > 1000, "only {accepted} loadouts were accepted");
+    }
+
+    #[test]
+    fn a_chat_runs_the_given_core_on_the_given_model() {
+        let config = for_chat("local:llama3.3:70b", "stdio:node a.js", "T").unwrap();
+        assert_eq!(config.agents["assistant"].mcp, "stdio:node a.js");
+        assert_eq!(config.routes["main"].model, "llama3.3:70b");
+        assert!(for_chat("gpt", "http://a", "T").is_err());
     }
 
     #[test]

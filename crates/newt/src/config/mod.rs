@@ -33,6 +33,9 @@ pub struct ServerConfig {
     /// Each built-in mod's settings, by mod name: `[mods.<name>]`.
     #[serde(default)]
     pub mods: BTreeMap<String, toml::Table>,
+    /// What stands in for environment variables that are not set, by name.
+    #[serde(skip)]
+    pub(crate) fallback_secrets: BTreeMap<String, String>,
 }
 
 impl ServerConfig {
@@ -77,6 +80,21 @@ impl ServerConfig {
         Ok(config)
     }
 
+    /// The value of an environment variable the config names, or what stands
+    /// in for it.
+    pub(crate) fn secret(&self, variable: &str) -> anyhow::Result<String> {
+        std::env::var(variable)
+            .ok()
+            .or_else(|| self.fallback_secrets.get(variable).cloned())
+            .with_context(|| format!("environment variable {variable} is not set"))
+    }
+
+    /// The `name=value` pairs in environment variable `variable`.
+    pub(crate) fn headers(&self, variable: &str) -> anyhow::Result<Vec<(String, String)>> {
+        parse_headers(&self.secret(variable)?)
+            .map_err(|error| anyhow::anyhow!("{variable}: {error}"))
+    }
+
     pub fn missing_secrets(&self) -> Vec<&str> {
         let route_keys = self.routes.values().flat_map(|route| {
             std::iter::once(route.key_env.as_str()).chain(route.headers_env.as_deref())
@@ -89,7 +107,9 @@ impl ServerConfig {
         route_keys
             .chain(agent_tokens)
             .chain(tracing_headers)
-            .filter(|name| std::env::var_os(name).is_none())
+            .filter(|name| {
+                std::env::var_os(name).is_none() && !self.fallback_secrets.contains_key(*name)
+            })
             .collect()
     }
 
@@ -177,13 +197,6 @@ pub fn parse_headers(raw: &str) -> Result<Vec<(String, String)>, String> {
                 .ok_or_else(|| "headers must look like name=value,name=value".to_owned())
         })
         .collect()
-}
-
-/// The `name=value` pairs in environment variable `variable`.
-pub fn env_headers(variable: &str) -> anyhow::Result<Vec<(String, String)>> {
-    let raw = std::env::var(variable)
-        .with_context(|| format!("environment variable {variable} is not set"))?;
-    parse_headers(&raw).map_err(|error| anyhow::anyhow!("{variable}: {error}"))
 }
 
 fn is_http_url(value: &str) -> bool {

@@ -16,6 +16,7 @@ fn main() -> anyhow::Result<()> {
         .enable_all()
         .build()?;
     match args.split_first() {
+        Some((command, rest)) if command == "chat" => runtime.block_on(newt::chat::run(rest)),
         Some((command, rest)) if command == "eval" => runtime.block_on(newt::eval::run(rest)),
         _ => runtime.block_on(async { newt::app::Newt::from_env()?.serve().await }),
     }

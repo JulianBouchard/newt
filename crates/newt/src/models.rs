@@ -10,7 +10,7 @@ use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio_util::sync::CancellationToken;
 
-use crate::config::{Route as RouteConfig, RouteProtocol, ServerConfig, env_headers};
+use crate::config::{Route as RouteConfig, RouteProtocol, ServerConfig};
 use crate::mods::OpenProvider;
 
 /// A [`Model`] behind a pointer: what each route calls, a protocol newt
@@ -171,12 +171,11 @@ impl Routes {
     ) -> anyhow::Result<Self> {
         let mut routes = HashMap::new();
         for (name, route) in &config.routes {
-            let key = std::env::var(&route.key_env)
-                .with_context(|| format!("environment variable {} is not set", route.key_env))?;
+            let key = config.secret(&route.key_env)?;
             let headers = route
                 .headers_env
                 .as_deref()
-                .map(env_headers)
+                .map(|variable| config.headers(variable))
                 .transpose()
                 .with_context(|| format!("route `{name}` headers_env"))?
                 .unwrap_or_default();
