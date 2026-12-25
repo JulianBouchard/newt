@@ -15,7 +15,22 @@ Your [agent core](../agent-core/) doesn't have to carry every tool itself. If th
 }
 ```
 
-Each server gets a `name`, a `url` (http, https or `stdio:`, same as the agent core) and optionally `auth_env`, the environment variable newt sends as its bearer token. There's no tool picking and nothing to approve, every tool the server lists becomes the agent's. [Protocol 2.1](../protocol/#21-extra-servers) has the exact rules for each field.
+Each server gets a `name`, a `url` (http, https or `stdio:`, same as the agent core) and optionally `auth_env`, the environment variable newt sends as its bearer token. [Protocol 2.1](../protocol/#21-extra-servers) has the exact rules for each field.
+
+## Pick the tools you need
+
+By default the agent gets every tool the server lists. Some servers list a hundred, and each one costs you tokens and makes it harder for the model to pick the right one. Some can also do things you'd rather not let an agent do. So name the ones you want:
+
+```json
+{
+  "name": "github",
+  "url": "https://api.githubcopilot.com/mcp/",
+  "auth_env": "GITHUB_TOKEN",
+  "tools": ["list_issues", "create_issue"]
+}
+```
+
+Use the names the server gives them. The model never hears about the others and can't call them.
 
 ## How their tools and pages are named
 
@@ -42,7 +57,7 @@ Your own servers can opt in by declaring the `newt` extension, with an empty obj
 Once they do, they get the session key and state with every call, and newt listens to what they say back about retention, pages and state. A plain server gets the tool call, an idempotency key and trace context, and that's it. So a server you don't run never sees which customer it's working for, and can't touch the session's pages or state. [Write tools](../tools/) covers what a server with the extension can do with it.
 
 :::caution
-Adding a server means trusting it. Its tool descriptions go into the model's prompt and its results go to the model, and newt doesn't filter either.
+Adding a server means trusting it. Its tool descriptions go into the model's prompt and its results go to the model, and newt doesn't check either. Only pick the tools you need.
 :::
 
 ## When a server is down

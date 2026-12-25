@@ -726,6 +726,28 @@ async fn added_servers_tools_are_prefixed_and_only_a_newt_server_decides_retenti
 }
 
 #[tokio::test]
+async fn an_agent_gets_only_the_tools_picked_from_an_added_server() {
+    let mut partner = App::plain();
+    partner.tools.push(("delete_orders", json!({})));
+    let home = App::home();
+    home.settings(json!({
+        "model": "default",
+        "servers": [{
+            "name": "partner",
+            "url": serve(partner).await,
+            "tools": ["search_orders", "gone"],
+        }],
+    }));
+    let prepared = prepare(&backend(home).await, "ana").await;
+    let names: Vec<&str> = prepared
+        .tools
+        .iter()
+        .map(|tool| tool.spec.name.as_str())
+        .collect();
+    assert_eq!(names, ["complete_task", "partner__search_orders"]);
+}
+
+#[tokio::test]
 async fn a_plain_server_gets_no_session_data_and_its_newt_fields_are_ignored() {
     let (backend, plain, speaking) = home_with_servers().await;
     let prepared = prepare(&backend, "ana").await;

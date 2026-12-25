@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use newt_capabilities::skills::Skill;
 use newt_core::tools::ToolDef;
-use rmcp::model::{ServerNotification, SubscriptionFilter};
+use rmcp::model::{ServerNotification, SubscriptionFilter, Tool};
 
 use super::connection::{Client, connect, within_connect_timeout};
 use super::tools::offer;
@@ -126,6 +126,9 @@ pub(super) async fn list(
     } else {
         Vec::new()
     };
+    if let Some(picked) = &server.tools {
+        keep_picked(&mut tools, picked, &server.name);
+    }
     tools.sort_by(|left, right| left.name.cmp(&right.name));
     let tools = tools
         .into_iter()
@@ -146,6 +149,18 @@ pub(super) async fn list(
         stale,
         watcher,
     })
+}
+
+/// Drops the tools the agent core did not pick. One it picked and the server
+/// does not have is only logged, as the server may add it back.
+fn keep_picked(tools: &mut Vec<Tool>, picked: &[String], server: &str) {
+    for missing in picked
+        .iter()
+        .filter(|name| !tools.iter().any(|tool| tool.name == name.as_str()))
+    {
+        tracing::error!(server, tool = %missing, "the agent core picked a tool its MCP server does not have");
+    }
+    tools.retain(|tool| picked.iter().any(|name| tool.name == name.as_str()));
 }
 
 /// Keeps trying a server that was down, the same way the toolset connects

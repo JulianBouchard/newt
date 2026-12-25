@@ -22,6 +22,7 @@ async fn connect() -> (std::sync::Arc<Demo>, Toolset) {
             name: "demo".into(),
             url: format!("http://{address}/mcp"),
             auth: McpAuth::Bearer(TOKEN.into()),
+            tools: None,
         },
         &[],
     )

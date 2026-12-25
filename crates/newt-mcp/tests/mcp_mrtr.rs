@@ -183,6 +183,7 @@ async fn connect(bank: Bank) -> Toolset {
             name: "bank".into(),
             url: format!("http://{address}/mcp"),
             auth: McpAuth::None,
+            tools: None,
         },
         &[],
     )

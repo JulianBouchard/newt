@@ -305,6 +305,7 @@ async fn connect_to(server: Server) -> Result<Toolset, String> {
             name: "app".into(),
             url,
             auth: McpAuth::Bearer("agent-token".into()),
+            tools: None,
         },
         &[],
     )
@@ -658,6 +659,7 @@ async fn a_server_url_that_is_not_http_is_refused() {
             name: "app".into(),
             url: "ftp://example.test/mcp".into(),
             auth: McpAuth::Bearer("agent-token".into()),
+            tools: None,
         },
         &[],
     )
@@ -672,6 +674,7 @@ fn tokens_never_appear_in_debug_output() {
         name: "app".into(),
         url: "https://example.test/mcp".into(),
         auth: McpAuth::Bearer("super-secret-value".into()),
+        tools: None,
     };
     let printed = format!("{server:?}");
     assert!(printed.contains("Bearer"));
@@ -687,6 +690,7 @@ async fn a_lost_connection_marks_the_toolset_broken_and_says_the_outcome_is_unkn
             name: "app".into(),
             url,
             auth: McpAuth::None,
+            tools: None,
         },
         &[],
     )
