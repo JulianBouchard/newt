@@ -110,6 +110,7 @@ async fn run(model: &Looks, images: Vec<Image>) -> TurnOutcome {
             }],
             capabilities: &[],
             replay: Vec::new(),
+            approved: Vec::new(),
         },
         &TurnSettings {
             model: "looks",

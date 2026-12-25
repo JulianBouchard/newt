@@ -171,6 +171,7 @@ async fn turn(model: &SlowModel, steering: &ScheduledSteering, events: &Events) 
                 &Memory,
             ],
             replay: Vec::new(),
+            approved: Vec::new(),
         },
         &TurnSettings {
             model: "slow",

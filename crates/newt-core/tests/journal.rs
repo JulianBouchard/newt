@@ -162,6 +162,7 @@ fn tools() -> Vec<ToolDef> {
         extensions: newt_core::tools::Extensions::new(),
         ends_turn: false,
         idempotent: retention == Retention::Outward,
+        needs_approval: false,
     };
     vec![
         tool("save_note", Retention::Durable),
@@ -199,6 +200,7 @@ async fn run(
                 &Memory,
             ],
             replay,
+            approved: Vec::new(),
         },
         &TurnSettings {
             model: "scripted",

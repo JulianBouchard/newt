@@ -184,6 +184,7 @@ async fn connect(bank: Bank) -> Toolset {
             url: format!("http://{address}/mcp"),
             auth: McpAuth::None,
             tools: None,
+            approve: Vec::new(),
         },
         &[],
     )

@@ -1215,3 +1215,36 @@ async fn an_agents_history_setting_reaches_its_turns_and_an_unknown_one_is_refus
         "{error}"
     );
 }
+
+/// A turn of an agent whose extra server `partner` has tools to `approve`.
+async fn asks_first(partner: App, approve: Value) -> Prepared<McpHost> {
+    let home = App::home();
+    home.settings(json!({
+        "model": "default",
+        "servers": [{ "name": "partner", "url": serve(partner).await, "approve": approve }],
+    }));
+    prepare(&backend(home).await, "ana").await
+}
+
+#[tokio::test]
+async fn a_tool_to_approve_waits_and_stays_in_history() {
+    let added = App {
+        newt: Arc::new(Mutex::new(Some(json!({})))),
+        tools: vec![("delete_order", json!({ "newt/retention": "ephemeral" }))],
+        ..App::plain()
+    };
+    let tools = asks_first(added, json!(["delete_order"])).await.tools;
+    let waits: Vec<(&str, Retention)> = tools
+        .iter()
+        .filter(|tool| tool.needs_approval)
+        .map(|tool| (tool.spec.name.as_str(), tool.retention))
+        .collect();
+    assert_eq!(waits, [("partner__delete_order", Retention::Durable)]);
+}
+
+#[tokio::test]
+async fn a_server_is_left_out_when_approve_names_a_tool_it_does_not_have() {
+    let prepared = asks_first(App::plain(), json!(["serch_orders"])).await;
+    assert_eq!(prepared.tools.len(), 1, "only the agent core's own tool");
+    assert!(prepared.context.unwrap().contains("partner"));
+}

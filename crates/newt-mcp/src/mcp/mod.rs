@@ -95,6 +95,9 @@ pub struct McpServer {
     /// The only tools of the server the agent gets, by the server's own
     /// names; all of them when `None`.
     pub tools: Option<Vec<String>>,
+    /// The tools of the server that run only once the person approved the
+    /// call, by the server's own names.
+    pub approve: Vec<String>,
 }
 
 impl McpServer {

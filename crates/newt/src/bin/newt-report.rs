@@ -146,6 +146,7 @@ fn apply(turns: &mut Vec<TurnReport>, event: Event) {
         | EventKind::ToolInputDelta { .. }
         | EventKind::ToolInput { .. }
         | EventKind::ToolOutput { .. }
+        | EventKind::ApprovalNeeded { .. }
         | EventKind::TurnSteered { .. }
         | EventKind::ModelCallReplayed { .. } => {}
         EventKind::TurnStarted { session, turn, .. } => {

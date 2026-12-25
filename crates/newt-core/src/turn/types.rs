@@ -23,6 +23,8 @@ pub struct TurnInput<'a> {
     /// tools and prompt text appear.
     pub capabilities: &'a [&'a dyn Capability],
     pub replay: Vec<JournalEntry>,
+    /// The ids of the calls the person approved ([`crate::approval`]).
+    pub approved: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy)]

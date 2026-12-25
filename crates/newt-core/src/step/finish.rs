@@ -70,9 +70,7 @@ pub(super) fn finish_step(
             is_error: output.is_error,
             ms,
         }));
-        if !output.is_error
-            && let Some(summary) = output.summary
-        {
+        if let Some(summary) = output.summary {
             summaries.insert(call.id.clone(), summary);
         }
         results.push(ToolResult {

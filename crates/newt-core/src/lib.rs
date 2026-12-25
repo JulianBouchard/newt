@@ -13,6 +13,7 @@
 //! [`Model`](provider::Model) trait a turn calls in [`provider`] (its clients
 //! are in newt-providers), and observability sinks in [`sink`].
 
+pub mod approval;
 pub mod capability;
 pub mod checkpoint;
 pub mod commit;

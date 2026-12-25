@@ -136,6 +136,9 @@ fn numbered(texts: Vec<Arc<str>>, last: i64) -> Vec<Frame> {
 }
 
 fn is_live(kind: &EventKind, stream: bool) -> bool {
+    if matches!(kind, EventKind::ApprovalNeeded { .. }) {
+        return true;
+    }
     if kind.is_live_only()
         || matches!(
             kind,

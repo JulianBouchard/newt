@@ -184,6 +184,7 @@ impl Assembler {
             | EventKind::ToolInputDelta { .. }
             | EventKind::ToolInput { .. }
             | EventKind::ToolOutput { .. }
+            | EventKind::ApprovalNeeded { .. }
             | EventKind::ModelCallReplayed { .. } => {}
         }
         None
@@ -243,6 +244,7 @@ pub(super) fn event_turn(kind: &EventKind) -> Option<(String, String)> {
         | EventKind::ToolInputDelta { .. }
         | EventKind::ToolInput { .. }
         | EventKind::ToolOutput { .. }
+        | EventKind::ApprovalNeeded { .. }
         | EventKind::TurnSteered { .. }
         | EventKind::ModelCallReplayed { .. } => None,
     }

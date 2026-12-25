@@ -34,6 +34,8 @@ const OWN_TOKEN: &str = "NEWT_CHAT_TOKEN";
 const LOGS: &str = "error,newt_server::runner::turn::ending=off";
 /// How long a turn still running when the person leaves gets to end.
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
+/// What a person types to let the calls that wait for them run.
+const APPROVE: &str = "/approve";
 const POLL: Duration = Duration::from_millis(100);
 
 /// The live frames a chat shows.
@@ -49,9 +51,16 @@ enum Frame {
         input: Value,
     },
     ToolOutput {
+        call_id: String,
         name: String,
         output: String,
         is_error: bool,
+    },
+    ApprovalNeeded {
+        call_id: String,
+        name: String,
+        input: Value,
+        approval: String,
     },
     TurnCompleted {
         turn: String,
@@ -75,6 +84,9 @@ struct Screen<W> {
     streamed: bool,
     /// Turns that ended with nothing streamed, to show from history.
     unshown: Vec<String>,
+    /// The calls that wait for the person's approval since they last wrote:
+    /// each one's id and the approval's.
+    waiting: Vec<(String, String)>,
     /// Why the last turn to end failed, if it did.
     failure: Option<String>,
 }
@@ -117,10 +129,22 @@ impl<W: Write> Screen<W> {
                 self.line(&format!("· {name} {input}"))?;
             }
             Frame::ToolOutput {
+                call_id,
                 name,
                 output,
                 is_error: true,
-            } => self.line(&format!("· {name} failed: {output}"))?,
+            } if !self.waiting.iter().any(|(call, _)| *call == call_id) => {
+                self.line(&format!("· {name} failed: {output}"))?;
+            }
+            Frame::ApprovalNeeded {
+                call_id,
+                name,
+                input,
+                approval,
+            } => {
+                self.line(&format!("· {name} {input} needs your {APPROVE}"))?;
+                self.waiting.push((call_id, approval));
+            }
             Frame::TurnFailed { error } => {
                 self.line(&format!("The turn failed: {error}"))?;
                 self.failure = Some(error);
@@ -175,6 +199,7 @@ pub async fn talk(
         mid_line: false,
         streamed: false,
         unshown: Vec::new(),
+        waiting: Vec::new(),
         failure: None,
     };
     let started = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
@@ -192,10 +217,25 @@ pub async fn talk(
             line = lines.recv(), if typing && (prompts || !busy) => match line {
                 None => typing = false,
                 Some(text) if text.trim().is_empty() => screen.prompt()?,
+                Some(text) if text.trim() == APPROVE && screen.waiting.is_empty() => {
+                    screen.line("Nothing waits for your approval.")?;
+                    screen.prompt()?;
+                }
                 Some(text) => {
                     sent += 1;
-                    match client.send_event(session, &format!("chat-{started}-{sent}"), &text).await {
-                        Ok(()) => (busy, last) = (true, None),
+                    let id = format!("chat-{started}-{sent}");
+                    let sending = if text.trim() == APPROVE {
+                        let waiting: Vec<String> =
+                            screen.waiting.iter().map(|(_, id)| id.clone()).collect();
+                        client.approve(session, &id, &waiting).await
+                    } else {
+                        client.send_event(session, &id, &text).await
+                    };
+                    match sending {
+                        Ok(()) => {
+                            screen.waiting.clear();
+                            (busy, last) = (true, None);
+                        }
                         Err(error) if prompts => {
                             screen.line(&format!("{error:#}"))?;
                             screen.prompt()?;
@@ -383,6 +423,7 @@ mod tests {
             mid_line: false,
             streamed: false,
             unshown: Vec::new(),
+            waiting: Vec::new(),
             failure: None,
         };
         for frame in [
@@ -390,7 +431,9 @@ mod tests {
             json!({ "type": "text_delta", "text": "Let me " }),
             json!({ "type": "text_delta", "text": "look." }),
             json!({ "type": "tool_input", "name": "find", "input": { "id": 7 } }),
-            json!({ "type": "tool_output", "name": "find", "output": "no 7", "is_error": true }),
+            json!({ "type": "tool_output", "call_id": "c1", "name": "find", "output": "no 7", "is_error": true }),
+            json!({ "type": "approval_needed", "call_id": "c2", "name": "pay", "input": { "to": 7 }, "approval": "a1" }),
+            json!({ "type": "tool_output", "call_id": "c2", "name": "pay", "output": "not yet", "is_error": true }),
             json!({ "type": "turn_failed", "error": "out of calls" }),
         ] {
             screen.show(serde_json::from_value(frame).unwrap()).unwrap();
@@ -399,7 +442,7 @@ mod tests {
         screen.prompt().unwrap();
         assert_eq!(
             String::from_utf8(screen.out).unwrap(),
-            "Let me look.\n· find {\"id\":7}\n· find failed: no 7\nThe turn failed: out of calls\n\n> "
+            "Let me look.\n· find {\"id\":7}\n· find failed: no 7\n· pay {\"to\":7} needs your /approve\nThe turn failed: out of calls\n\n> "
         );
     }
 }

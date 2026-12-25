@@ -69,6 +69,7 @@ pub(super) struct ToolTable<'a> {
     pub(super) extensions: HashMap<String, Extensions>,
     pub(super) ends_turn: HashSet<String>,
     pub(super) idempotent: HashSet<String>,
+    pub(super) needs_approval: HashSet<String>,
     pub(super) capabilities: Vec<&'a dyn Capability>,
     pub(super) owners: HashMap<String, usize>,
 }
@@ -114,6 +115,7 @@ pub(super) fn tool_table<'a>(
     let mut extensions = HashMap::new();
     let mut ends_turn = HashSet::new();
     let mut idempotent = HashSet::new();
+    let mut needs_approval = HashSet::new();
     for tool in &tools {
         if retention
             .insert(tool.spec.name.clone(), tool.retention)
@@ -129,6 +131,9 @@ pub(super) fn tool_table<'a>(
         }
         if tool.idempotent {
             idempotent.insert(tool.spec.name.clone());
+        }
+        if tool.needs_approval {
+            needs_approval.insert(tool.spec.name.clone());
         }
     }
     let specs = tools
@@ -147,6 +152,7 @@ pub(super) fn tool_table<'a>(
         extensions,
         ends_turn,
         idempotent,
+        needs_approval,
         capabilities: offered,
         owners,
     })

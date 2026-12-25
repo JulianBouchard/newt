@@ -432,6 +432,7 @@ async fn write_then_read_with(
                 &Memory,
             ],
             replay,
+            approved: Vec::new(),
         },
         &TurnSettings {
             model: "scripted",

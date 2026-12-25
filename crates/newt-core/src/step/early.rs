@@ -32,7 +32,9 @@ where
     if !context.retention.contains_key(&call.name) {
         return None;
     }
-    if context.retention.get(&call.name) != Some(&Retention::Ephemeral) {
+    if context.retention.get(&call.name) != Some(&Retention::Ephemeral)
+        || context.needs_approval.contains(&call.name)
+    {
         return None;
     }
     if let Some(capability) = context.owner(&call.name) {

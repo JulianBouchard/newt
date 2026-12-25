@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::approval::Approvals;
 use crate::capability::Capability;
 use crate::commit::{CommitRules, HistoryPolicy, committed_messages};
 use crate::event::{Event, EventKind, FailureReason};
@@ -52,6 +53,8 @@ pub(crate) struct TurnContext<'a> {
     pub(crate) tool_extensions: &'a HashMap<String, Extensions>,
     pub(crate) ends_turn: &'a HashSet<String>,
     pub(crate) idempotent: &'a HashSet<String>,
+    pub(crate) needs_approval: &'a HashSet<String>,
+    pub(crate) approvals: Approvals,
     pub(crate) ending: Ending<'a>,
     /// The capabilities that offer at least one tool this turn.
     pub(crate) capabilities: &'a [&'a dyn Capability],
@@ -103,6 +106,8 @@ pub async fn run_turn<M: Model, H: ToolHost, S: Steering, J: Journal>(
         tool_extensions: &tools.extensions,
         ends_turn: &tools.ends_turn,
         idempotent: &tools.idempotent,
+        needs_approval: &tools.needs_approval,
+        approvals: Approvals::new(input.approved),
         ending,
         capabilities: &tools.capabilities,
         owners: &tools.owners,

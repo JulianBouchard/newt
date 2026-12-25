@@ -110,6 +110,10 @@ impl ToolHost for RecordingHost {
                 ..ToolOutput::default()
             },
             "save_raw" => ToolOutput::ok("{\"raw\":true}"),
+            "ask" => ToolOutput {
+                summary: Some(QUESTION.repeat(40)),
+                ..ToolOutput::error(QUESTION.repeat(40))
+            },
             "no_reply" => ToolOutput::ok("{}"),
             "answer" => ToolOutput {
                 ends_turn: Some(true),
@@ -136,6 +140,8 @@ impl ToolHost for RecordingHost {
     }
 }
 
+const QUESTION: &str = "Send $5 to Ana? Approve or decline. ";
+
 #[derive(Default)]
 struct CollectingSink {
     events: Mutex<Vec<Event>>,
@@ -158,6 +164,7 @@ fn external_tools() -> Vec<ToolDef> {
         extensions: newt_core::tools::Extensions::new(),
         ends_turn: false,
         idempotent: retention == Retention::Outward,
+        needs_approval: false,
     };
     let ending = |name: &str, retention| ToolDef {
         ends_turn: true,
@@ -166,6 +173,7 @@ fn external_tools() -> Vec<ToolDef> {
     vec![
         tool("save_note", Retention::Durable),
         tool("save_raw", Retention::Durable),
+        tool("ask", Retention::Durable),
         tool("send_message", Retention::Outward),
         tool("fail_send", Retention::Outward),
         ending("no_reply", Retention::Ephemeral),
@@ -255,6 +263,7 @@ async fn run_with(
                 &Memory,
             ],
             replay: Vec::new(),
+            approved: Vec::new(),
         },
         &TurnSettings {
             model: "scripted",
@@ -443,6 +452,28 @@ async fn the_reply_is_the_text_of_the_message_that_ends_the_turn() {
         let outcome = run(script, 8, &external_tools()).await.outcome.unwrap();
         assert_eq!(outcome.reply.as_deref(), expected, "{case}");
     }
+}
+
+#[tokio::test]
+async fn a_question_a_tool_asked_is_kept_whole_in_history() {
+    let script = vec![
+        assistant(vec![call("q1", "ask", json!({}))]),
+        assistant(vec![call(
+            "e1",
+            "end_turn",
+            json!({ "nothing_new": "asked" }),
+        )]),
+    ];
+    let outcome = run(script, 8, &external_tools()).await.outcome.unwrap();
+    let kept = outcome
+        .committed
+        .iter()
+        .flat_map(|message| &message.parts)
+        .find_map(|part| match part {
+            Part::ToolResult(result) if result.call_id == "q1" => Some(&result.content),
+            _ => None,
+        });
+    assert_eq!(kept, Some(&QUESTION.repeat(40)));
 }
 
 #[tokio::test]
@@ -748,6 +779,7 @@ async fn a_cancelled_turn_starts_no_outward_calls_and_reports_cancellation() {
                 &Memory,
             ],
             replay: Vec::new(),
+            approved: Vec::new(),
         },
         &TurnSettings {
             model: "scripted",

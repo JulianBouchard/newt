@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use newt_capabilities::skills::Skill;
-use newt_core::tools::ToolDef;
+use newt_core::tools::{Retention, ToolDef};
 use rmcp::model::{ServerNotification, SubscriptionFilter, Tool};
 
 use super::connection::{Client, connect, within_connect_timeout};
@@ -129,10 +129,18 @@ pub(super) async fn list(
     if let Some(picked) = &server.tools {
         keep_picked(&mut tools, picked, &server.name);
     }
+    check_approve(&tools, &server)?;
     tools.sort_by(|left, right| left.name.cmp(&right.name));
     let tools = tools
         .into_iter()
-        .map(|tool| offer(tool, &server.name, &client, speaks_newt, &owner, &stale))
+        .map(|tool| {
+            let waits = server.approve.iter().any(|name| tool.name == name.as_str());
+            let mut offered = offer(tool, &server.name, &client, speaks_newt, &owner, &stale)?;
+            if waits {
+                wait_for_approval(&mut offered.1);
+            }
+            Ok(offered)
+        })
         .collect::<Result<Vec<_>, String>>()?;
     let watcher = watch_tool_list(&server.name, &client, &stale)
         .await
@@ -161,6 +169,32 @@ fn keep_picked(tools: &mut Vec<Tool>, picked: &[String], server: &str) {
         tracing::error!(server, tool = %missing, "the agent core picked a tool its MCP server does not have");
     }
     tools.retain(|tool| picked.iter().any(|name| tool.name == name.as_str()));
+}
+
+/// Makes the tool's calls wait for approval. History has to keep them, or the
+/// agent could not repeat what was approved, so an `ephemeral` tool becomes
+/// `durable`.
+fn wait_for_approval(tool: &mut ToolDef) {
+    tool.needs_approval = true;
+    if tool.retention == Retention::Ephemeral {
+        tool.retention = Retention::Durable;
+    }
+}
+
+/// A name in `approve` that matches no tool may be a typo, and the tool it
+/// meant would run unasked, so the server is refused.
+fn check_approve(tools: &[Tool], server: &McpServer) -> Result<(), String> {
+    match server
+        .approve
+        .iter()
+        .find(|name| !tools.iter().any(|tool| tool.name == name.as_str()))
+    {
+        Some(name) => Err(format!(
+            "MCP server `{}`: `approve` names `{name}`, which is not among the agent's tools",
+            server.name
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Keeps trying a server that was down, the same way the toolset connects

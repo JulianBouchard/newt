@@ -155,6 +155,7 @@ impl Backend for WorldBackend {
                 extensions: newt_core::tools::Extensions::new(),
                 ends_turn: false,
                 idempotent: self.0.tool.dedupes(),
+                needs_approval: false,
             }],
             context: None,
             skills: Vec::new(),

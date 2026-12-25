@@ -57,6 +57,7 @@ pub(crate) async fn compact_if_over_budget<B: Backend, M: Model>(
             events: Vec::new(),
             capabilities: &capabilities.list(),
             replay: Vec::new(),
+            approved: Vec::new(),
         },
         &prepared.settings.compaction(Compaction {
             open_commitments: &state.open_commitments,
