@@ -9,6 +9,7 @@ mod compaction;
 pub mod failures;
 pub mod journal;
 mod maintenance;
+mod notes_review;
 pub(crate) mod sinks;
 pub(crate) mod steering;
 mod turn;
@@ -154,10 +155,10 @@ impl<B, M> Inner<B, M> {
         self.memory.get(agent).copied().unwrap_or_default()
     }
 
-    /// The memory capability of a turn of the leased session.
-    pub(crate) fn memory(&self, lease: &Lease) -> Option<Box<dyn Capability>> {
+    /// The capabilities that give a turn of the leased session its memory.
+    pub(crate) fn memory(&self, lease: &Lease) -> Vec<Box<dyn Capability>> {
         self.memory_level(&lease.agent)
-            .capability(&self.store, lease)
+            .capabilities(&self.store, lease)
     }
 }
 

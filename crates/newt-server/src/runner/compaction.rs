@@ -10,7 +10,6 @@ use newt_core::turn::{Compaction, TurnDeps, TurnInput, run_turn};
 use crate::backend::{Backend, Prepared};
 use crate::observe::events::ServerEventKind;
 use crate::runner::Inner;
-use crate::runner::capabilities::MemoryLevel;
 use crate::sessions::{CommitError, Lease};
 use crate::store::checkpoints::LiveRow;
 
@@ -81,7 +80,7 @@ pub(crate) async fn compact_if_over_budget<B: Backend, M: Model>(
         },
         Err(failure) => return compaction_failed(inner, lease, &failure.error.to_string()).await,
     };
-    if inner.memory_level(&lease.agent) == MemoryLevel::Notes {
+    if inner.memory_level(&lease.agent).keeps_notes() {
         checkpoint.notes = inner.store.notes(&lease.agent, &lease.key).await?;
     }
     match inner

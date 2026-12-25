@@ -15,6 +15,10 @@ pub struct Notes {
     /// Everything else worth keeping about them.
     #[serde(default)]
     pub notes: Vec<String>,
+    /// Turns committed since the agent last reviewed these notes, when it
+    /// does.
+    #[serde(default)]
+    pub turns_since_review: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -264,6 +268,7 @@ mod tests {
         let notes = Notes {
             profile: vec!["Ana, data engineer".to_owned()],
             notes: Vec::new(),
+            ..Notes::default()
         };
         assert_eq!(
             notes.render(),

@@ -249,6 +249,7 @@ async fn run_one_turn<B: Backend, M: Model>(
     let committed = finish_turn(inner, lease, plan.turn_id, consumed, result, ending).await?;
     if committed {
         crate::runner::compaction::compact_if_over_budget(inner, lease, &prepared).await?;
+        crate::runner::notes_review::count_turn_and_review_notes(inner, lease, &prepared).await;
     }
     Ok(committed)
 }
