@@ -51,6 +51,7 @@ Make the newt that fits: `newt loadout` and the [Customize page](https://newt.ju
   - **Library users:** `TurnSettings::streams_text`.
 - **A message sent right after a cancel is answered right away.** When the cancelled turn had already done something, such as a durable tool call, the next message waited for a retry backoff.
 
+- **A tool's question to the person is kept whole in history.** When a tool answered `input_required`, or any error result with a `newt/summary`, newt ignored the summary and cut the result to 500 characters. A long question lost its end, which holds the state the tool needs back with the answer, so answering in a later turn could fail.
 - **A crash no longer loses the results of calls that had finished.** newt journaled a step's tool results when its slowest call was done. A crash before that told the agent the finished writes may or may not have happened. Now each result is journaled as it arrives.
 - **The daily cache report counts OpenAI's reasoning tokens once.** They are part of the output tokens already.
 
