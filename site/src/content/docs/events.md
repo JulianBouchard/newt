@@ -84,6 +84,18 @@ The feed is server-sent events: `received`, `turn_started`, `turn_steered`, `too
 
 The person's replies don't come through the feed. They go out through your own tool, like `send_message`, or from the `reply` in [`newt/turn_end`](../agent-core/#do-something-after-each-turn-newtturn_end).
 
+## Let people stop an answer
+
+Building a stop button? Cancel the turn that's running:
+
+```sh
+curl -X POST localhost:7878/v1/agents/assistant/sessions/ana/cancel -H "Authorization: Bearer $TOKEN"
+```
+
+If your app shows the answer as it's written (`live_stream = true`), the agent remembers it up to where it stopped. So "no, shorter" works. A tool call that's already running still finishes, and what it did stays in history.
+
+[Protocol 5.9](../protocol/#59-post-cancel) has the details.
+
 ## Cap what a conversation can cost
 
 One conversation that goes in circles can burn a lot of tokens. Tell newt what your models cost and what a session may spend a day, both in dollars:

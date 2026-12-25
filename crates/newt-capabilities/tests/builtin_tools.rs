@@ -178,6 +178,7 @@ async fn turn_on(
             builtin_tools,
             lane: Lane::Interactive,
             reset: false,
+            streams_text: false,
             compaction: compaction.map(|open_commitments| Compaction {
                 open_commitments,
                 max_checkpoint_chars: 1000,

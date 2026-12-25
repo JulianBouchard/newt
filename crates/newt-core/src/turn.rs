@@ -114,6 +114,9 @@ pub async fn run_turn<M: Model, H: ToolHost, S: Steering, J: Journal>(
     let mut state = TurnState::new(turn_context, input.events, input.replay);
 
     let result = drive(deps, &context, settings, &mut state).await;
+    if settings.streams_text && result.as_ref().is_err_and(TurnError::is_cancelled) {
+        state.keep_unfinished();
+    }
     let (result, committed) = keep_history(deps.history, &mut state, &tools.retention, result);
     let ids = &context.ids;
     match result {

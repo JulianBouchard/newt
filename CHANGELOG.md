@@ -47,6 +47,10 @@ Make the newt that fits: `newt loadout` and the [Customize page](https://newt.ju
 
 ### Fixed
 
+- **Stopping an answer no longer makes the agent forget it.** For an agent with `live_stream`, `POST .../cancel` used to drop the question and the half answer the person had just read, so "shorter, please" came out of nowhere. Both are now kept, the answer up to where it stopped. An agent without `live_stream` drops them as before, as nobody saw the text.
+  - **Library users:** `TurnSettings::streams_text`.
+- **A message sent right after a cancel is answered right away.** When the cancelled turn had already done something, such as a durable tool call, the next message waited for a retry backoff.
+
 - **A crash no longer loses the results of calls that had finished.** newt journaled a step's tool results when its slowest call was done. A crash before that told the agent the finished writes may or may not have happened. Now each result is journaled as it arrives.
 - **The daily cache report counts OpenAI's reasoning tokens once.** They are part of the output tokens already.
 

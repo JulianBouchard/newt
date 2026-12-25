@@ -40,6 +40,7 @@ pub(super) async fn next_response<M: Model, H: ToolHost, S: Steering, J: Journal
     call: u32,
     context: &TurnContext<'_>,
     replay: &mut Replay,
+    unfinished: &mut String,
     traced: usize,
 ) -> Result<Option<(ModelResponse, crate::step::Early)>, TurnError> {
     if let Some((message, usage, stop)) = replay.take_response() {
@@ -60,8 +61,9 @@ pub(super) async fn next_response<M: Model, H: ToolHost, S: Steering, J: Journal
             crate::step::Early::new(),
         )));
     }
-    match call_model(deps, request, call, context, traced).await? {
+    match call_model(deps, request, call, context, unfinished, traced).await? {
         CallResult::Response(response, early) => {
+            unfinished.clear();
             deps.journal.append(JournalEntry::ModelResponse {
                 call,
                 message: response.message.clone(),
@@ -79,6 +81,7 @@ pub(super) async fn call_model<M: Model, H: ToolHost, S: Steering, J: Journal>(
     request: &ModelRequest<'_>,
     call: u32,
     context: &TurnContext<'_>,
+    unfinished: &mut String,
     traced: usize,
 ) -> Result<CallResult, TurnError> {
     let ids = &context.ids;
@@ -107,7 +110,10 @@ pub(super) async fn call_model<M: Model, H: ToolHost, S: Steering, J: Journal>(
     let mut on_event = |event: StreamEvent| {
         output_started.store(true, Ordering::Relaxed);
         match crate::nul::clean_event(event) {
-            StreamEvent::TextDelta(delta) => text.push(&delta, &emit_text),
+            StreamEvent::TextDelta(delta) => {
+                unfinished.push_str(&delta);
+                text.push(&delta, &emit_text);
+            }
             StreamEvent::ToolCallStarted { id, name } => {
                 text.flush(&emit_text);
                 inputs.start(id.clone(), name.clone());

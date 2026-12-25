@@ -445,6 +445,7 @@ async fn write_then_read_with(
             builtin_tools: newt_core::tools::BuiltinTools::ALL,
             lane: Lane::Interactive,
             reset: false,
+            streams_text: false,
             compaction: None,
         },
     )

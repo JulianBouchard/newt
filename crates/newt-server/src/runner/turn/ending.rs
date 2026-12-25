@@ -195,6 +195,9 @@ pub(super) async fn finish_turn<B: Backend, M: Model>(
         return Ok(true);
     };
     tracing::error!(%error, agent = %lease.agent, key = %lease.key, "turn failed");
+    if effects && cancelled {
+        return Ok(true);
+    }
     if effects {
         retry_later(inner, lease).await?;
         return Ok(false);

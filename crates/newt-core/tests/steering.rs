@@ -184,6 +184,7 @@ async fn turn(model: &SlowModel, steering: &ScheduledSteering, events: &Events) 
             builtin_tools: newt_core::tools::BuiltinTools::ALL,
             lane: Lane::Interactive,
             reset: false,
+            streams_text: false,
             compaction: None,
         },
     )

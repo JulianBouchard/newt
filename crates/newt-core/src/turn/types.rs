@@ -31,6 +31,10 @@ pub struct Compaction<'a> {
     pub max_checkpoint_chars: usize,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is a separate choice about the turn"
+)]
 #[derive(Debug, Clone, Copy)]
 pub struct TurnSettings<'a> {
     pub model: &'a str,
@@ -54,6 +58,10 @@ pub struct TurnSettings<'a> {
     pub builtin_tools: crate::tools::BuiltinTools,
     pub lane: Lane,
     pub reset: bool,
+    /// The person reads the answer as the model writes it. A turn cancelled
+    /// after some of it then counts as one with effects, and keeps what they
+    /// read.
+    pub streams_text: bool,
     pub compaction: Option<Compaction<'a>>,
 }
 

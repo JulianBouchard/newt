@@ -268,6 +268,7 @@ async fn run_with(
             builtin_tools: BuiltinTools::ALL,
             lane: Lane::Interactive,
             reset: false,
+            streams_text: false,
             compaction: compaction.map(|open_commitments| Compaction {
                 open_commitments,
                 max_checkpoint_chars: 10_000,
@@ -760,6 +761,7 @@ async fn a_cancelled_turn_starts_no_outward_calls_and_reports_cancellation() {
             builtin_tools: BuiltinTools::ALL,
             lane: Lane::Interactive,
             reset: false,
+            streams_text: false,
             compaction: None,
         },
     )

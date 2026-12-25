@@ -18,7 +18,7 @@ use ending::{Ending, finish_turn};
 use futures_util::FutureExt;
 use newt_core::journal::{Journal, JournalEntry};
 use newt_core::provider::Model;
-use newt_core::turn::{TurnDeps, TurnInput, run_turn};
+use newt_core::turn::{TurnDeps, TurnInput, TurnSettings, run_turn};
 use preparation::{Ready, TurnPlan, apply_choice, event_messages, ready_turn};
 
 pub(crate) async fn run_session<B: Backend, M: Model>(
@@ -274,7 +274,10 @@ async fn run_one_turn<B: Backend, M: Model>(
             capabilities: &capabilities.list(),
             replay: plan.replay,
         },
-        &prepared.settings.turn(lane, reset),
+        &TurnSettings {
+            streams_text: inner.live_stream.contains(&lease.agent),
+            ..prepared.settings.turn(lane, reset)
+        },
     )
     .await;
     meter.settle(&inner.store, lease).await;

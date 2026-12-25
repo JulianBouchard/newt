@@ -84,6 +84,7 @@ async fn respond<M: Model, H: ToolHost, S: Steering, J: Journal>(
             call,
             context,
             &mut state.replay,
+            &mut state.unfinished,
             state.traced,
         )
         .await;
