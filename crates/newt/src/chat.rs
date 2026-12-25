@@ -268,12 +268,13 @@ pub async fn talk(
                     screen.show(frame)?;
                 }
             }
-            _ = poll.tick(), if busy && last.is_none() => {
-                last = client
-                    .status(session)
-                    .await?
-                    .filter(Status::is_idle)
-                    .map(|status| status.live_seq);
+            _ = poll.tick(), if busy && last.is_none() && !feed.is_lost() => {
+                // The feed notices when newt is gone, and gives up in time.
+                if let Ok(status) = client.status(session).await {
+                    last = status
+                        .filter(Status::is_idle)
+                        .map(|status| status.live_seq);
+                }
             }
         }
         if busy && last.is_some_and(|last| feed.seen >= last) {
