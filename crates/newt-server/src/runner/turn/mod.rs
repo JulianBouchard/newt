@@ -130,6 +130,26 @@ fn inbox_watch<B: Backend, M: Model>(inner: &Inner<B, M>, agent: &str, key: &str
         .watch(Channel::Inbox, live_topic(agent, key))
 }
 
+/// The turn's journal, written in order beside the turn, or none when the
+/// runner keeps no journal.
+fn turn_journal<B: Backend, M: Model>(
+    inner: &Inner<B, M>,
+    lease: &Lease,
+    plan: &TurnPlan,
+    cancel: &tokio_util::sync::CancellationToken,
+) -> (TurnJournal, tokio::task::JoinHandle<()>) {
+    if !inner.config.journal {
+        return (TurnJournal::off(), tokio::spawn(async {}));
+    }
+    TurnJournal::spawn(
+        inner.store.clone(),
+        lease.clone(),
+        plan.turn_id.clone(),
+        plan.next_seq,
+        cancel.clone(),
+    )
+}
+
 async fn run_one_turn<B: Backend, M: Model>(
     inner: &Inner<B, M>,
     lease: &Lease,
@@ -162,13 +182,7 @@ async fn run_one_turn<B: Backend, M: Model>(
         inner
             .running_turns
             .track(&lease.agent, &lease.key, &plan.turn_id, turn_cancel.clone());
-    let (journal, journal_writer) = TurnJournal::spawn(
-        inner.store.clone(),
-        lease.clone(),
-        plan.turn_id.clone(),
-        plan.next_seq,
-        turn_cancel.clone(),
-    );
+    let (journal, journal_writer) = turn_journal(inner, lease, &plan, &turn_cancel);
     if let Some(choice) = new_choice {
         journal.append(choice.journal_entry()?);
     }

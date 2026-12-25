@@ -36,11 +36,16 @@ Adding an engine means implementing `Engine` (`read`, `begin`), `Batch` (`commit
   - Postgres (`embedded` or `url_env`) commits with `synchronous_commit = off`: the commit is in Postgres's WAL buffers, in Postgres's own process, and its WAL writer writes it out within about 0.2 to 0.6 s. A crash of newt alone loses nothing; an OS crash or power cut loses at most those last commits, and so does a crash that takes `embedded` Postgres down with newt, such as a container killed with `kill -9`.
   - redb commits with `Durability::None` and sled without a flush: the newest commits are in newt's own memory until a background thread flushes them, every half second and on shutdown. Any crash of newt (a panic, the OOM killer, `kill -9`) loses at most that last half second, and so does an OS crash. In a test that posted 20 events and killed newt at once, redb kept none and sled 7; `embedded` Postgres kept all 20.
 
+- **`glass`**: the least protection newt has, for the most speed. `relaxed`, plus:
+  - No turn journal. A turn writes nothing while it runs, and no call waits for the store. A crash runs an unfinished turn again from its events: the model is asked from the start and its writes and sends happen again, with nothing telling it the first run happened.
+  - `embedded` Postgres runs with `fsync` and `full_page_writes` off, so an OS crash or power cut can corrupt the database, not just lose its last commits.
+  - Kept: a turn still commits all or nothing, leases still keep one turn per session, and redb and sled still flush every half second and on shutdown, so a clean stop loses nothing.
+
 Whatever the setting, the writes Postgres always makes with `synchronous_commit` off (journal batches that are not `durable`, live feed frames) do not wait for the disk on any backend.
 
-Whatever a crash loses, it never makes a durable or outward tool call run twice under a new id. Before such a call runs, newt flushes the store, so the model response that asked for it outlives newt's process: redb and sled flush, and `embedded` Postgres flushes its WAL (a Postgres server of its own already outlives newt). Calls that ask at the same moment share one flush. After a crash newt resumes the turn from that response, so a call that may have run runs again with its own idempotency key, or an outward one is reported as possibly sent. Up to 2.7.1 newt did not flush there, and a crash that took the store down mid-turn asked the model again and ran every write of the step again under new ids, on `full` too.
+Except with `glass`, whatever a crash loses, it never makes a durable or outward tool call run twice under a new id. Before such a call runs, newt flushes the store, so the model response that asked for it outlives newt's process: redb and sled flush, and `embedded` Postgres flushes its WAL (a Postgres server of its own already outlives newt). Calls that ask at the same moment share one flush. After a crash newt resumes the turn from that response, so a call that may have run runs again with its own idempotency key, or an outward one is reported as possibly sent. Up to 2.7.1 newt did not flush there, and a crash that took the store down mid-turn asked the model again and ran every write of the step again under new ids, on `full` too. At 1,000 busy sessions on 2 CPUs that flush costs `embedded` about 19% of its turns a second and redb about 4% (three rounds on 2026-12-21, on a busy machine). `glass` skips it along with the journal itself.
 
-There is no `fsync = off`. Postgres with fsync off is as fast as `relaxed`, but an OS crash can corrupt the whole database instead of losing its last commits. `embedded` used to run that way (the crate that runs it starts Postgres with `-F`); it now runs with fsync on.
+Only `glass` turns `fsync` off. An OS crash can then corrupt the whole database instead of losing its last commits. `embedded` used to run that way by default (the crate that runs it starts Postgres with `-F`); it now runs with fsync on unless `glass` asks for the risk.
 
 What a flush costs depends on the platform. On macOS redb and sled flush with `F_FULLFSYNC`, which waits for the drive itself, about 3.5 ms; Postgres's default there is a plain `fsync`, which returns once the drive has the data in its cache, about 0.03 ms. So on a Mac `full` costs redb and sled far more than Postgres, and promises more. On Linux all three flush with `fsync`/`fdatasync`.
 
@@ -167,6 +172,11 @@ The same workload in a Linux container on the same Mac (OrbStack), 2 GB, store f
 - One file inside newt's process: the fastest in steady use and as fast as `embedded` under a burst.
 - With `relaxed`, any crash of newt loses the last half second of commits, accepted events included; with `full` nothing, at about 4 ms per write on a Mac, and at 1,000 busy sessions about 85% of the turns a second of `relaxed`.
 - Maintained, pure Rust, real write transactions, reads that never wait for a writer.
+- One process only.
+
+**`memory`**
+- Nothing on disk: every session, history and journal entry is gone when newt stops. Nothing to install or open.
+- With `glass`, nothing a turn does waits for a disk: the glass cannon.
 - One process only.
 
 **sled**

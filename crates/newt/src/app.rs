@@ -161,6 +161,7 @@ impl Newt {
                 max_waiting: config.runner.max_waiting(),
                 cache_key_buckets: config.runner.cache_key_buckets,
                 retention: config.retention.retention(),
+                journal: config.database.durability != Some(newt_server::store::Durability::Glass),
                 ..RunnerConfig::default()
             })
             .live(live_topics.clone())

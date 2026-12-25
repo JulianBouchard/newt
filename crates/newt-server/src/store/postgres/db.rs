@@ -30,14 +30,15 @@ pub async fn connect_and_migrate(config: &Database) -> anyhow::Result<Connected>
             (url, None)
         }
         (None, Some(dir)) => {
-            let (server, url) = start_embedded(dir).await?;
+            let (server, url) =
+                start_embedded(dir, config.durability() != Durability::Glass).await?;
             (url, Some(server))
         }
         _ => bail!("database needs exactly one of url_env and embedded for Postgres"),
     };
     let synchronous_commit = match config.durability() {
         Durability::Full => "set synchronous_commit = on",
-        Durability::Relaxed => "set synchronous_commit = off",
+        Durability::Relaxed | Durability::Glass => "set synchronous_commit = off",
     };
     let pool = PgPoolOptions::new()
         .after_connect(move |connection, _meta| {
@@ -77,12 +78,15 @@ pub async fn connect_and_migrate(config: &Database) -> anyhow::Result<Connected>
 }
 
 #[cfg(feature = "embedded-postgres")]
-async fn start_embedded(dir: &std::path::Path) -> anyhow::Result<(Server, String)> {
-    crate::store::postgres::embedded::Embedded::start(dir).await
+async fn start_embedded(dir: &std::path::Path, fsync: bool) -> anyhow::Result<(Server, String)> {
+    crate::store::postgres::embedded::Embedded::start(dir, fsync).await
 }
 
 #[cfg(not(feature = "embedded-postgres"))]
-fn start_embedded(_dir: &std::path::Path) -> std::future::Ready<anyhow::Result<(Server, String)>> {
+fn start_embedded(
+    _dir: &std::path::Path,
+    _fsync: bool,
+) -> std::future::Ready<anyhow::Result<(Server, String)>> {
     std::future::ready(Err(anyhow::anyhow!(
         "this newt was built without the embedded-postgres feature; set database.url_env"
     )))

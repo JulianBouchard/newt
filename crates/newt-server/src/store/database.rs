@@ -11,11 +11,12 @@ use super::{Durability, Store};
 
 /// Where newt keeps its sessions: exactly one of a Postgres URL from the
 /// environment (`url_env`), a directory for newt to run its own Postgres in
-/// (`embedded`), a redb file (`redb`), a sled directory (`sled`) or the
-/// store of a mod built into this newt (`mod`, which reads its own
-/// `[mods.<name>]` section). Several instances can share Postgres; redb and
-/// sled belong to one process. `durability` defaults to `full` for
-/// `url_env` and `relaxed` for the rest.
+/// (`embedded`), a redb file (`redb`), a sled directory (`sled`), newt's
+/// memory (`memory = true`, gone when newt stops) or the store of a mod
+/// built into this newt (`mod`, which reads its own `[mods.<name>]`
+/// section). Several instances can share Postgres; the others belong to one
+/// process. `durability` defaults to `full` for `url_env` and `relaxed` for
+/// the rest.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Database {
@@ -23,6 +24,8 @@ pub struct Database {
     pub embedded: Option<PathBuf>,
     pub redb: Option<PathBuf>,
     pub sled: Option<PathBuf>,
+    #[serde(default)]
+    pub memory: bool,
     #[serde(rename = "mod")]
     pub module: Option<String>,
     pub durability: Option<Durability>,
@@ -51,10 +54,11 @@ impl Database {
             self.embedded.is_some(),
             self.redb.is_some(),
             self.sled.is_some(),
+            self.memory,
             self.module.is_some(),
         ];
         if named.iter().filter(|named| **named).count() != 1 {
-            bail!("database needs exactly one of url_env, embedded, redb, sled and mod");
+            bail!("database needs exactly one of url_env, embedded, redb, sled, memory and mod");
         }
         if self.max_connections == 0 {
             bail!("database max_connections must be at least 1");
@@ -98,6 +102,13 @@ pub async fn open<S: std::hash::BuildHasher>(
     let max_pending: HashMap<String, usize> = max_pending.into_iter().collect();
     if let Some(name) = &config.module {
         bail!("database mod `{name}` is not built into this newt");
+    }
+    if config.memory {
+        return Ok(open_kv(
+            super::kv::memory::Memory::default(),
+            max_pending,
+            config.durability(),
+        ));
     }
     if let Some(path) = &config.redb {
         #[cfg(feature = "redb")]

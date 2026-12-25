@@ -87,11 +87,21 @@ impl Writer {
 
 #[derive(Debug, Clone)]
 pub struct TurnJournal {
-    sender: mpsc::Sender<(Option<JournalEntry>, Option<Waiter>)>,
+    /// `None` for a turn that keeps no journal.
+    sender: Option<mpsc::Sender<(Option<JournalEntry>, Option<Waiter>)>>,
     broken: Arc<AtomicBool>,
 }
 
 impl TurnJournal {
+    /// A journal that writes nothing: entries are dropped and nothing waits,
+    /// so a crash runs the turn again from its events. Durability `glass`.
+    pub fn off() -> Self {
+        Self {
+            sender: None,
+            broken: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
     pub fn spawn(
         store: Store,
         lease: Lease,
@@ -138,13 +148,22 @@ impl TurnJournal {
                 writer.write(entries, durable, acks).await;
             }
         });
-        (Self { sender, broken }, writer)
+        (
+            Self {
+                sender: Some(sender),
+                broken,
+            },
+            writer,
+        )
     }
 }
 
 impl Journal for TurnJournal {
     fn append(&self, entry: JournalEntry) {
-        if self.sender.try_send((Some(entry), None)).is_err() {
+        let Some(sender) = &self.sender else {
+            return;
+        };
+        if sender.try_send((Some(entry), None)).is_err() {
             self.broken.store(true, Ordering::Relaxed);
             tracing::warn!("journal buffer full or closed, entry dropped");
         }
@@ -159,18 +178,22 @@ impl Journal for TurnJournal {
 
     fn flush_relaxed(&self) -> impl Future<Output = Result<(), JournalError>> + Send {
         let (ack, done) = oneshot::channel();
-        let queued = !self.broken.load(Ordering::Relaxed)
-            && self.sender.try_send((None, Some((ack, false)))).is_ok();
-        if !queued {
+        let queued = self.sender.as_ref().map(|sender| {
+            !self.broken.load(Ordering::Relaxed)
+                && sender.try_send((None, Some((ack, false)))).is_ok()
+        });
+        if queued == Some(false) {
             self.broken.store(true, Ordering::Relaxed);
         }
         async move {
-            if !queued {
-                return Err(JournalError(BROKEN.to_owned()));
+            match queued {
+                None => Ok(()),
+                Some(false) => Err(JournalError(BROKEN.to_owned())),
+                Some(true) => done
+                    .await
+                    .map_err(|_| JournalError("journal writer stopped".to_owned()))?
+                    .map_err(JournalError),
             }
-            done.await
-                .map_err(|_| JournalError("journal writer stopped".to_owned()))?
-                .map_err(JournalError)
         }
     }
 }
@@ -184,6 +207,9 @@ impl TurnJournal {
         let sender = self.sender.clone();
         let broken = Arc::clone(&self.broken);
         async move {
+            let Some(sender) = sender else {
+                return Ok(());
+            };
             if broken.load(Ordering::Relaxed) {
                 return Err(JournalError(BROKEN.to_owned()));
             }
