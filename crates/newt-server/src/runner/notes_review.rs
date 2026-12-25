@@ -45,7 +45,7 @@ pub(crate) async fn count_turn_and_review_notes<B: Backend, M: Model>(
     lease: &Lease,
     prepared: &Prepared<B::Host>,
 ) {
-    if inner.memory_level(&lease.agent) != MemoryLevel::NotesPlus {
+    if inner.agents.get(&lease.agent).memory != MemoryLevel::NotesPlus {
         return;
     }
     if let Err(error) = review_if_due(inner, lease, prepared).await {

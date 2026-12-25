@@ -1,31 +1,29 @@
 #![expect(clippy::unwrap_used, reason = "tests fail loudly on setup errors")]
 
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::collections::HashMap;
 
+use newt_server::agents::{AgentOptions, Agents};
 use newt_server::http::{AppState, router};
 use newt_server::live::Topics;
 use newt_server::store::Store;
 use reqwest::Method;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use tokio_util::sync::CancellationToken;
 
 async fn start(pool: PgPool) -> String {
     let state = AppState {
-        store: Store::postgres(pool),
-        tokens: Arc::new(HashMap::from([(
-            "assistant".to_owned(),
-            "secret".to_owned(),
-        )])),
-        live: Topics::default(),
-        shutdown: CancellationToken::new(),
-        observers: newt_server::observe::events::Observers::default(),
-        live_meta: Arc::default(),
-        live_stream: Arc::new(HashSet::from(["assistant".to_owned()])),
-        dry_run: Arc::default(),
-        budgets: Arc::default(),
-        metrics: Arc::default(),
+        agents: Agents::from_iter([(
+            "assistant",
+            AgentOptions {
+                live_stream: true,
+                ..AgentOptions::default()
+            },
+        )]),
+        ..AppState::new(
+            Store::postgres(pool),
+            HashMap::from([("assistant".to_owned(), "secret".to_owned())]),
+            Topics::default(),
+        )
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();

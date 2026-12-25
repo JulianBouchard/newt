@@ -1,7 +1,6 @@
 //! A running newt whose model repeats what it hears.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 use newt_core::message::{Message, Part, Role, ToolCall};
@@ -9,10 +8,12 @@ use newt_core::prompt::ModelRequest;
 use newt_core::provider::{
     CallTiming, Model, ModelResponse, ProviderError, StopReason, StreamEvent, Usage,
 };
+use newt_server::agents::{AgentOptions, Agents};
 use newt_server::backend::StaticBackend;
 use newt_server::client::{Client, SessionRef};
 use newt_server::http::{AppState, router};
 use newt_server::live::spawn_listener;
+use newt_server::runner::dry_run::DryRun;
 use newt_server::runner::{Runner, RunnerConfig};
 use newt_server::store::Store;
 use newt_server::store::kv::KvStore;
@@ -79,16 +80,14 @@ pub async fn start() -> (Client, Store) {
     std::mem::forget(runner.spawn_loops());
     let tokens = ["assistant", "canary"].map(|agent| (agent.to_owned(), "secret".to_owned()));
     let state = AppState {
-        store: store.clone(),
-        tokens: Arc::new(HashMap::from(tokens)),
-        live,
-        shutdown: CancellationToken::new(),
-        observers: newt_server::observe::events::Observers::default(),
-        live_meta: Arc::default(),
-        live_stream: Arc::default(),
-        dry_run: Arc::new(HashSet::from(["canary".to_owned()])),
-        budgets: Arc::default(),
-        metrics: Arc::default(),
+        agents: Agents::from_iter([(
+            "canary",
+            AgentOptions {
+                dry_run: Some(DryRun::default()),
+                ..AgentOptions::default()
+            },
+        )]),
+        ..AppState::new(store.clone(), HashMap::from(tokens), live)
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();

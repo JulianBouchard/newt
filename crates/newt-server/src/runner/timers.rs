@@ -3,8 +3,8 @@ use newt_core::provider::Model;
 use super::{Runner, SWEEP_LIMIT};
 use crate::backend::Backend;
 use crate::observe::counters::Counter;
+use crate::store::AcceptError;
 use crate::store::timers::DueTimer;
-use crate::store::{AcceptError, LiveDetail};
 
 impl<B: Backend, M: Model + 'static> Runner<B, M> {
     /// Fires every timer that is due. Each round takes one timer of each
@@ -30,10 +30,7 @@ impl<B: Backend, M: Model + 'static> Runner<B, M> {
 
     async fn fire(&self, due: DueTimer) -> bool {
         let (agent, key, id) = (due.agent.clone(), due.key.clone(), due.timer.id.clone());
-        let detail = LiveDetail {
-            meta: self.inner.live_meta.contains(&agent),
-            text: self.inner.live_stream.contains(&agent),
-        };
+        let detail = self.inner.agents.get(&agent).live_detail();
         match self.inner.store.fire_timer(due, detail).await {
             Ok(Some(accepted)) => {
                 if !accepted.duplicate {

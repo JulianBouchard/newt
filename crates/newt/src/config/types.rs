@@ -1,6 +1,8 @@
+use newt_server::agents::AgentOptions;
 use newt_server::observe::cache_card::Prices;
 use newt_server::runner::cache_keys::Buckets;
 use newt_server::runner::capabilities::MemoryLevel;
+use newt_server::runner::dry_run::DryRun;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -211,6 +213,18 @@ pub struct Agent {
     /// never called. The table holds the answers, by tool.
     #[serde(default)]
     pub dry_run: Option<BTreeMap<String, String>>,
+}
+
+impl Agent {
+    pub(crate) fn options(&self) -> AgentOptions {
+        AgentOptions {
+            live_stream: self.live_stream,
+            live_meta: self.live_meta,
+            timers: self.timers,
+            dry_run: self.dry_run.clone().map(|answers| DryRun { answers }),
+            memory: self.memory,
+        }
+    }
 }
 
 pub(super) const fn default_max_pending_events() -> usize {

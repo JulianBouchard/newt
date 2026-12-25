@@ -21,6 +21,7 @@ use newt_server::store::{InboundEvent, Store};
 use serde_json::json;
 use sqlx::PgPool;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
 
 const SESSIONS: usize = 20;
 const EVENTS_PER_SESSION: usize = 3;
@@ -59,9 +60,12 @@ impl Model for CountingModel {
     }
 }
 
-async fn instance(pool: &PgPool, calls: Arc<AtomicUsize>) -> Runner<StaticBackend, CountingModel> {
-    let (topics, _listener) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
-    Runner::builder(
+async fn instance(
+    pool: &PgPool,
+    calls: Arc<AtomicUsize>,
+) -> (Runner<StaticBackend, CountingModel>, AbortOnDropHandle<()>) {
+    let (topics, notifications) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
+    let runner = Runner::builder(
         Store::postgres(pool.clone()),
         StaticBackend {
             system: "You are a helpful agent.".into(),
@@ -77,7 +81,8 @@ async fn instance(pool: &PgPool, calls: Arc<AtomicUsize>) -> Runner<StaticBacken
         ..RunnerConfig::default()
     })
     .live(topics)
-    .build()
+    .build();
+    (runner, AbortOnDropHandle::new(notifications))
 }
 
 fn event(id: &str, text: &str) -> InboundEvent {
@@ -96,8 +101,8 @@ async fn scalar(pool: &PgPool, sql: &'static str) -> i64 {
 async fn two_instances_answer_every_event_once_between_them(pool: PgPool) {
     let first_calls = Arc::new(AtomicUsize::new(0));
     let second_calls = Arc::new(AtomicUsize::new(0));
-    let first = instance(&pool, Arc::clone(&first_calls)).await;
-    let second = instance(&pool, Arc::clone(&second_calls)).await;
+    let (first, _first_notifications) = instance(&pool, Arc::clone(&first_calls)).await;
+    let (second, _second_notifications) = instance(&pool, Arc::clone(&second_calls)).await;
     let _first_loops = first.spawn_loops();
     let _second_loops = second.spawn_loops();
     let store = Store::postgres(pool.clone());

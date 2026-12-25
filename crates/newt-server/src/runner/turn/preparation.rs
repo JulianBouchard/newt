@@ -112,7 +112,7 @@ pub(super) async fn ready_turn<B: Backend, M: Model>(
             events: turn_events(&plan.events),
             state: plan.state.clone(),
         };
-        let dry_run = inner.dry_run.contains_key(&lease.agent);
+        let dry_run = inner.agents.get(&lease.agent).dry_run.is_some();
         let session = if dry_run {
             original(&lease.key)
         } else {

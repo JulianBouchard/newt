@@ -6,6 +6,7 @@
 //! assembles it from server.toml. See `docs/` in the repository for the protocol,
 //! configuration and design.
 
+pub mod agents;
 pub mod backend;
 pub mod budget;
 pub mod client;

@@ -5,7 +5,6 @@
 )]
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use newt_capabilities::workspace::Workspace;
@@ -23,6 +22,7 @@ use newt_server::store::Store;
 use serde_json::json;
 use sqlx::PgPool;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
 
 /// Answers the latest event, saying which agent answers: the cache key
 /// starts with the agent's name.
@@ -68,8 +68,8 @@ impl Model for Echo {
     }
 }
 
-async fn start(pool: &PgPool) -> String {
-    let (live, _listener) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
+async fn start(pool: &PgPool) -> (String, AbortOnDropHandle<()>) {
+    let (live, notifications) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
     let runner = Runner::builder(
         Store::postgres(pool.clone()),
         StaticBackend {
@@ -88,25 +88,21 @@ async fn start(pool: &PgPool) -> String {
     .live(live.clone())
     .build();
     std::mem::forget(runner.spawn_loops());
-    let state = AppState {
-        store: Store::postgres(pool.clone()),
-        tokens: Arc::new(HashMap::from([
+    let state = AppState::new(
+        Store::postgres(pool.clone()),
+        HashMap::from([
             ("assistant".to_owned(), "secret".to_owned()),
             ("canary".to_owned(), "secret".to_owned()),
-        ])),
+        ]),
         live,
-        shutdown: CancellationToken::new(),
-        observers: newt_server::observe::events::Observers::default(),
-        live_meta: Arc::default(),
-        live_stream: Arc::default(),
-        dry_run: Arc::default(),
-        budgets: Arc::default(),
-        metrics: Arc::default(),
-    };
+    );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, router(state)).await.unwrap() });
-    format!("http://{address}")
+    (
+        format!("http://{address}"),
+        AbortOnDropHandle::new(notifications),
+    )
 }
 
 async fn chat(base: &str, store: &Store, id: &str, text: &str) {
@@ -138,7 +134,7 @@ async fn chat(base: &str, store: &Store, id: &str, text: &str) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_replay_forks_the_early_turns_and_runs_the_rest_on_another_agent(pool: PgPool) {
-    let base = start(&pool).await;
+    let (base, _notifications) = start(&pool).await;
     let store = Store::postgres(pool.clone());
     chat(&base, &store, "e1", "add milk").await;
     chat(&base, &store, "e2", "and eggs").await;

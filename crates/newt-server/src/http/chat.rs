@@ -86,7 +86,7 @@ pub(super) async fn chat(
     body: Bytes,
 ) -> Result<Response, ApiError> {
     authorize(&state, &agent, &key, &headers)?;
-    if !state.live_stream.contains(&agent) {
+    if !state.agents.get(&agent).live_stream {
         return Err(ApiError::Invalid(
             "chat needs the agent's live_stream = true",
         ));

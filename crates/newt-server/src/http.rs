@@ -1,7 +1,7 @@
 //! The HTTP event API: post events or chat, set timers, read a session and its history, cancel or
 //! fork it, follow the live feed, plus health and metrics.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,6 +21,7 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
 use self::error::{ApiError, json_errors};
+use crate::agents::Agents;
 use crate::budget::Budgets;
 use crate::live::{Channel, Topics, Watch};
 use crate::observe::counters::Counter;
@@ -51,16 +52,30 @@ pub struct AppState {
     pub live: Topics,
     pub shutdown: CancellationToken,
     pub observers: Observers,
-    /// Agents whose live `received` frames carry the event's `meta`.
-    pub live_meta: Arc<HashSet<String>>,
-    /// Agents that stream text and tool input on the live feed, which `/chat` needs.
-    pub live_stream: Arc<HashSet<String>>,
-    /// Agents on a dry run, which `GET /v1/agents/{agent}` tells.
-    pub dry_run: Arc<HashSet<String>>,
+    /// What each agent has turned on; the same as the runner's.
+    pub agents: Agents,
     /// What sessions may spend; the same as the runner's.
     pub budgets: Arc<Budgets>,
     /// The runner's load, reported by `/healthz`.
     pub metrics: Arc<Metrics>,
+}
+
+impl AppState {
+    /// The API over a store, with each agent's token; every other field at
+    /// its default.
+    #[must_use]
+    pub fn new(store: Store, tokens: HashMap<String, String>, live: Topics) -> Self {
+        Self {
+            store,
+            tokens: Arc::new(tokens),
+            live,
+            shutdown: CancellationToken::new(),
+            observers: Observers::default(),
+            agents: Agents::default(),
+            budgets: Arc::default(),
+            metrics: Arc::default(),
+        }
+    }
 }
 
 impl std::fmt::Debug for AppState {
@@ -152,7 +167,10 @@ async fn agent(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     authorize_agent(&state, &agent, &headers)?;
-    Ok(Json(json!({ "agent": agent, "dry_run": state.dry_run.contains(&agent) })).into_response())
+    Ok(
+        Json(json!({ "agent": agent, "dry_run": state.agents.get(&agent).dry_run.is_some() }))
+            .into_response(),
+    )
 }
 
 async fn healthz(State(state): State<AppState>) -> Response {
@@ -222,15 +240,7 @@ async fn accept_event(
     }
     let accepted = state
         .store
-        .accept_event(
-            agent,
-            key,
-            event,
-            crate::store::LiveDetail {
-                meta: state.live_meta.contains(agent),
-                text: state.live_stream.contains(agent),
-            },
-        )
+        .accept_event(agent, key, event, state.agents.get(agent).live_detail())
         .await
         .inspect_err(|error| match error {
             AcceptError::Full { .. } => state.metrics.count(Counter::EventsLimited),

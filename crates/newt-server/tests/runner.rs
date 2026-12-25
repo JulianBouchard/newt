@@ -20,6 +20,7 @@ use newt_server::store::{InboundEvent, SessionStatus, Store};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
 
 struct ScriptedModel {
     script: Mutex<VecDeque<Message>>,
@@ -164,24 +165,15 @@ async fn wait_for(
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_posted_event_runs_a_turn_and_commits_it(pool: PgPool) {
-    let (live, _listener) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
+    let (live, notifications) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
+    let _notifications = AbortOnDropHandle::new(notifications);
     let runner = runner(&pool, vec![reply_and_end("Hello!")], false, live.clone());
     let _loops = runner.spawn_loops();
-    let state = AppState {
-        store: Store::postgres(pool.clone()),
-        tokens: Arc::new(HashMap::from([(
-            "assistant".to_owned(),
-            "secret".to_owned(),
-        )])),
+    let state = AppState::new(
+        Store::postgres(pool.clone()),
+        HashMap::from([("assistant".to_owned(), "secret".to_owned())]),
         live,
-        shutdown: CancellationToken::new(),
-        observers: newt_server::observe::events::Observers::default(),
-        live_meta: Arc::default(),
-        live_stream: Arc::default(),
-        dry_run: Arc::default(),
-        budgets: Arc::default(),
-        metrics: Arc::default(),
-    };
+    );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, router(state)).await.unwrap() });
@@ -346,7 +338,8 @@ async fn the_sweeper_picks_up_an_orphaned_session(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_message_sent_mid_turn_joins_that_turn(pool: PgPool) {
-    let (live, _listener) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
+    let (live, notifications) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
+    let _notifications = AbortOnDropHandle::new(notifications);
     let store = Store::postgres(pool.clone());
     let started = Arc::new(tokio::sync::Notify::new());
     let runner = slow_runner(

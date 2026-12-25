@@ -73,7 +73,7 @@ pub(crate) async fn compact_if_over_budget<B: Backend, M: Model>(
         },
         Err(failure) => return compaction_failed(inner, lease, &failure.error.to_string()).await,
     };
-    if inner.memory_level(&lease.agent).keeps_notes() {
+    if inner.agents.get(&lease.agent).memory.keeps_notes() {
         checkpoint.notes = inner.store.notes(&lease.agent, &lease.key).await?;
     }
     match inner

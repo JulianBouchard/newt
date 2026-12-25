@@ -16,7 +16,7 @@ use newt_server::http::{AppState, router};
 use newt_server::runner::{Runner, RunnerConfig};
 use newt_server::store::Store;
 use sqlx::PgPool;
-use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
 
 const TOKEN: &str = "loadtest-token";
 const SPEED: f64 = 50.0;
@@ -69,9 +69,10 @@ async fn load_against_newt_completes_every_turn_without_a_real_model(pool: PgPoo
     )
     .unwrap();
     let config = ServerConfig::load(&config_path).unwrap();
-    let (live, _listener) = newt_server::live::spawn_listener(Store::postgres(pool.clone()))
+    let (live, notifications) = newt_server::live::spawn_listener(Store::postgres(pool.clone()))
         .await
         .unwrap();
+    let _notifications = AbortOnDropHandle::new(notifications);
     let runner = Runner::builder(
         Store::postgres(pool.clone()),
         HomeBackend::new(
@@ -93,18 +94,11 @@ async fn load_against_newt_completes_every_turn_without_a_real_model(pool: PgPoo
     .live(live.clone())
     .build();
     let _loops = runner.spawn_loops();
-    let newt_url = listen(router(AppState {
-        store: Store::postgres(pool),
-        tokens: Arc::new(HashMap::from([("assistant".to_owned(), TOKEN.to_owned())])),
+    let newt_url = listen(router(AppState::new(
+        Store::postgres(pool),
+        HashMap::from([("assistant".to_owned(), TOKEN.to_owned())]),
         live,
-        shutdown: CancellationToken::new(),
-        observers: newt_server::observe::events::Observers::default(),
-        live_meta: Arc::default(),
-        live_stream: Arc::default(),
-        dry_run: Arc::default(),
-        budgets: Arc::default(),
-        metrics: Arc::default(),
-    }))
+    )))
     .await;
 
     let (samples, _) = run(
