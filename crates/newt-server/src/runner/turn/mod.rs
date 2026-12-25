@@ -76,13 +76,12 @@ async fn retry_later<B: Backend, M: Model>(
     error: &str,
 ) -> anyhow::Result<()> {
     let attempts = back_off(inner, lease).await?;
-    announce(
-        &inner.store,
-        &inner.notifications,
-        lease,
-        Unanswered::Retrying { attempts, error },
-    )
-    .await;
+    if attempts == 0 {
+        tracing::warn!(agent = %lease.agent, key = %lease.key, "lease lost, its new owner answers the events");
+        return Ok(());
+    }
+    let what = Unanswered::Retrying { attempts, error };
+    announce(&inner.store, &inner.notifications, lease, what).await;
     Ok(())
 }
 
@@ -296,7 +295,13 @@ async fn run_one_turn<B: Backend, M: Model>(
     let ending = Ending::of(lease, plan.state, &prepared, reset);
     let committed = finish_turn(inner, lease, plan.turn_id, consumed, result, ending).await?;
     if committed {
-        crate::runner::compaction::compact_if_over_budget(inner, lease, &prepared).await?;
+        if let Err(error) =
+            crate::runner::compaction::compact_if_over_budget(inner, lease, &prepared).await
+        {
+            tracing::error!(%error, agent = %lease.agent, key = %lease.key, "could not compact the session after its turn");
+            back_off(inner, lease).await?;
+            return Ok(false);
+        }
         crate::runner::notes_review::count_turn_and_review_notes(inner, lease, &prepared).await;
     }
     Ok(committed)

@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use super::UiStream;
 
 fn push_all(frames: &[Value]) -> Vec<Value> {
-    let (mut ui, mut out) = UiStream::start();
+    let (mut ui, mut out) = UiStream::start(41);
     for frame in frames {
         out.extend(ui.push(frame));
     }

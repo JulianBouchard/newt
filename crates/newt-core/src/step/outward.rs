@@ -1,6 +1,6 @@
 use super::Timed;
 use super::calls::{call_context, timed_call};
-use super::plan::{OUTWARD_CANCELLED, OUTWARD_SKIPPED, failure};
+use super::plan::{NOT_STARTED, OUTWARD_SKIPPED, failure};
 use crate::journal::{Journal, JournalEntry, Replay};
 use crate::message::ToolCall;
 use crate::tools::{Retention, ToolHost};
@@ -14,17 +14,14 @@ pub(super) async fn run_outward<M, H: ToolHost, S, J: Journal>(
     deps: &TurnDeps<'_, M, H, S, J>,
     replay: &Replay,
 ) {
-    let replayed_outward_failed = tool_calls.iter().any(|call| {
-        context.retention.get(&call.name) == Some(&Retention::Outward)
-            && replay
-                .output(&call.id)
-                .is_some_and(|output| output.is_error)
-    });
-    let mut skip_reason = replayed_outward_failed.then(|| OUTWARD_SKIPPED.to_owned());
+    let mut skip_reason = None;
     for &slot in outward {
         let call = &tool_calls[slot];
+        if skip_reason.is_none() && failed_before(slot, tool_calls, slots, context) {
+            skip_reason = Some(OUTWARD_SKIPPED.to_owned());
+        }
         if skip_reason.is_none() && deps.cancel.is_cancelled() {
-            skip_reason = Some(OUTWARD_CANCELLED.to_owned());
+            skip_reason = Some(NOT_STARTED.to_owned());
         }
         if skip_reason.is_none()
             && let Err(error) = deps
@@ -39,7 +36,7 @@ pub(super) async fn run_outward<M, H: ToolHost, S, J: Journal>(
         let output = if let Some(reason) = &skip_reason {
             (failure(reason.clone()), 0)
         } else {
-            let output = timed_call(
+            timed_call(
                 deps.host,
                 call,
                 &call_context(context, call, replay.task(&call.id)),
@@ -47,12 +44,22 @@ pub(super) async fn run_outward<M, H: ToolHost, S, J: Journal>(
                 deps.sink,
                 deps.journal,
             )
-            .await;
-            if output.0.is_error {
-                skip_reason = Some(OUTWARD_SKIPPED.to_owned());
-            }
-            output
+            .await
         };
         slots[slot] = Some(output);
     }
+}
+
+/// Whether an earlier outward call of the step failed, also one that was
+/// refused or replayed and so never got here.
+fn failed_before(
+    slot: usize,
+    tool_calls: &[ToolCall],
+    slots: &[Option<Timed>],
+    context: &TurnContext<'_>,
+) -> bool {
+    tool_calls[..slot].iter().zip(slots).any(|(call, output)| {
+        context.retention.get(&call.name) == Some(&Retention::Outward)
+            && output.as_ref().is_some_and(|(output, _)| output.is_error)
+    })
 }

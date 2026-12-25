@@ -20,12 +20,12 @@ mod finish;
 mod outward;
 mod plan;
 
-use calls::{call_context, timed_call, timed_capability};
+use calls::{call_context, record_output, timed_call, timed_capability};
 pub(crate) use early::start_early;
 use early::{take_early, take_early_capability};
 use finish::{after_step, ended_by_tool, finish_step};
 use outward::run_outward;
-use plan::{END_TURN_BLOCKED, Plan, Planned, failure, plan_calls};
+use plan::{END_TURN_BLOCKED, NOT_STARTED, Plan, Planned, failure, plan_calls};
 
 pub(crate) struct StepOutcome {
     pub(crate) results: Vec<ToolResult>,
@@ -35,6 +35,7 @@ pub(crate) struct StepOutcome {
     pub(crate) effects: bool,
 }
 
+const STOPPED: &str = "Not finished: the turn was stopped while this call ran.";
 const TOOL_CONCURRENCY: usize = 5;
 
 pub(crate) type Timed = (ToolOutput, u64);
@@ -90,13 +91,13 @@ pub(crate) async fn run_step<M, H: ToolHost, S, J: Journal>(
         })
         .collect();
     let tool_calls = resolved.as_slice();
-    let (host, journal) = (deps.host, deps.journal);
+    let journal = deps.journal;
     let Planned {
         plans,
         mut end,
         end_slot,
         checkpoint,
-    } = plan_calls(tool_calls, context, replay, deps.sink);
+    } = plan_calls(tool_calls, context, replay, deps.sink, journal);
 
     let Lanes {
         mut slots,
@@ -124,14 +125,7 @@ pub(crate) async fn run_step<M, H: ToolHost, S, J: Journal>(
             let written = written
                 .clone()
                 .filter(|_| is_new_write(call, context, replay));
-            async move {
-                if let Some(written) = written
-                    && let Err(error) = written.await
-                {
-                    return (failure(format!("Not run: {error}")), 0);
-                }
-                timed_call(host, call, call_context, context, deps.sink, journal).await
-            }
+            run_call(call, call_context, written, context, deps, replay)
         })
         .collect();
     let own: Vec<_> = capability
@@ -178,6 +172,38 @@ pub(crate) async fn run_step<M, H: ToolHost, S, J: Journal>(
     let mut outcome = finish_step(tool_calls, outputs, end, context, deps.sink);
     outcome.checkpoint = checkpoint;
     outcome
+}
+
+/// Runs one host call of the step. A stopped turn starts no new write, and
+/// does not wait for a call that only reads. The write's result is journaled,
+/// as it did not run; the read's is not, so a turn that a shutdown stopped
+/// reads again when it resumes.
+async fn run_call<M, H: ToolHost, S, J: Journal>(
+    call: &ToolCall,
+    call_context: &CallContext,
+    written: Option<impl Future<Output = Result<(), JournalError>>>,
+    context: &TurnContext<'_>,
+    deps: &TurnDeps<'_, M, H, S, J>,
+    replay: &Replay,
+) -> Timed {
+    if is_new_write(call, context, replay) && deps.cancel.is_cancelled() {
+        let stopped = failure(NOT_STARTED);
+        record_output(deps.journal, call, &stopped);
+        return (stopped, 0);
+    }
+    if let Some(written) = written
+        && let Err(error) = written.await
+    {
+        return (failure(format!("Not run: {error}")), 0);
+    }
+    let (host, sink, journal) = (deps.host, deps.sink, deps.journal);
+    let running = timed_call(host, call, call_context, context, sink, journal);
+    if context.retention.get(&call.name) != Some(&Retention::Ephemeral) {
+        return running.await;
+    }
+    let stopped = || (failure(STOPPED), 0);
+    let output = deps.cancel.run_until_cancelled(running).await;
+    output.unwrap_or_else(stopped)
 }
 
 /// A `durable` call that no earlier attempt of this turn can have run. It runs
