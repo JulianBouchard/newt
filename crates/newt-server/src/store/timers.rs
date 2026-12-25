@@ -26,6 +26,8 @@ pub struct Timer {
     #[serde(default)]
     pub priority: Priority,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meta: Option<Value>,
 }
@@ -53,12 +55,12 @@ impl Timer {
     #[must_use]
     pub fn event(&self) -> InboundEvent {
         let mut event = InboundEvent {
-            images: Vec::new(),
             id: String::new(),
             kind: self.kind,
             policy: self.policy,
             priority: self.priority,
             text: self.text.clone(),
+            images: self.images.clone(),
             meta: self.meta.clone(),
         };
         let hash = event.content_hash();

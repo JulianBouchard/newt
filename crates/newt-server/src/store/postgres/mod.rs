@@ -481,7 +481,12 @@ impl Storage for PgStore {
         spend::spent(self.pool.clone(), agent.to_owned(), key.to_owned(), day)
     }
 
-    fn timer_fired(&self, fired: DueTimer) -> Owned<()> {
-        timers::timer_fired(self.pool.clone(), fired)
+    fn fire_timer(
+        &self,
+        due: DueTimer,
+        detail: LiveDetail,
+    ) -> Owned<Option<Accepted>, AcceptError> {
+        let store = self.clone();
+        Box::pin(async move { store.fire(due, detail).await })
     }
 }

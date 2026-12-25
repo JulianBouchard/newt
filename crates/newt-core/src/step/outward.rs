@@ -1,5 +1,5 @@
 use super::Timed;
-use super::calls::{call_context, record_output, timed_call};
+use super::calls::{call_context, timed_call};
 use super::plan::{OUTWARD_CANCELLED, OUTWARD_SKIPPED, failure};
 use crate::journal::{Journal, JournalEntry, Replay};
 use crate::message::ToolCall;
@@ -48,7 +48,6 @@ pub(super) async fn run_outward<M, H: ToolHost, S, J: Journal>(
                 deps.journal,
             )
             .await;
-            record_output(deps.journal, call, &output.0);
             if output.0.is_error {
                 skip_reason = Some(OUTWARD_SKIPPED.to_owned());
             }

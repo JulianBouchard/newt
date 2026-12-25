@@ -55,6 +55,7 @@ Optional. The JSONL event file, used for local runs, sims and `newt-report`.
 | `max_waiting` | integer, at least 1 | `4 * max_sessions` | Woken sessions that may wait for a slot at once. A wake past it is dropped and the session stays in its inbox until the next sweep (every second) finds it again, oldest first, so a burst of notifications cannot pile up unbounded tasks. Counted in `newt_wakes_dropped_total` (protocol 5.10). |
 | `cache_key_buckets` | integer, at least 1, or `"auto"` | `"auto"` | How many prompt cache keys the sessions of one agent share. See below. |
 | `give_up_after` | integer, at least 1 | `5` | Failed attempts after which a turn with no effects is given up and its events dead-lettered. Taking over a turn that never finished, as a crash mid-turn leaves it, counts as an attempt; a turn with an outward call is never given up. A mod that sets the failure policy decides in its place, and setting both stops newt at startup. |
+| `private_image_urls` | boolean | `false` | Whether an event's `images` (protocol 5.1) may lead to an address inside newt's own network: loopback, private, link-local and the like. Off, newt refuses those, also after a redirect or a DNS lookup, as image URLs often come from the people the agent talks to. Turn it on when your own storage has such an address, as in local development. |
 
 ### `cache_key_buckets`
 

@@ -1,6 +1,7 @@
 use super::{INBOX_CHANNEL, LIVE_CHANNEL, PgStore, timed_connection};
 use crate::store::{AcceptError, Accepted, InboundEvent, LiveDetail, live_topic};
 
+use sqlx::PgConnection;
 use sqlx::types::Json;
 
 const ACCEPT: &str = "with gate as (select newt_locked_pending_events($1, $2) as pending), \
@@ -38,8 +39,25 @@ impl PgStore {
         event: &InboundEvent,
         detail: LiveDetail,
     ) -> Result<Accepted, AcceptError> {
-        let max_pending = self.max_pending.cap(agent);
         let (mut connection, pool_wait_ms) = timed_connection(&self.pool).await?;
+        let accepted = self
+            .accept_on(&mut connection, agent, key, event, detail)
+            .await?;
+        Ok(Accepted {
+            pool_wait_ms,
+            ..accepted
+        })
+    }
+
+    pub(super) async fn accept_on(
+        &self,
+        connection: &mut PgConnection,
+        agent: &str,
+        key: &str,
+        event: &InboundEvent,
+        detail: LiveDetail,
+    ) -> Result<Accepted, AcceptError> {
+        let max_pending = self.max_pending.cap(agent);
         let hash = event.content_hash();
         let (inbox_id, fresh, _received, _notified, stored_hash): (
             Option<i64>,
@@ -82,7 +100,7 @@ impl PgStore {
         Ok(Accepted {
             inbox_id,
             duplicate: !fresh,
-            pool_wait_ms,
+            pool_wait_ms: 0,
         })
     }
 }

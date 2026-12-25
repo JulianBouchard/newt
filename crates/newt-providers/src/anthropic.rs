@@ -203,8 +203,9 @@ fn image_content(image: &Image) -> Content<'_> {
     }
 }
 
+/// Anthropic takes only text in a result that is an error.
 fn result_content(result: &ToolResult) -> ResultContent<'_> {
-    if result.images.is_empty() {
+    if result.images.is_empty() || result.is_error {
         return ResultContent::Text(&result.content);
     }
     let text = Content::Text {

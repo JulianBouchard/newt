@@ -12,6 +12,19 @@ pub const IMAGE_MARKER: &str = "[image]";
 /// among the providers.
 pub const MAX_IMAGE_BYTES: usize = 3_750_000;
 
+/// The images one turn may show the model, in bytes of base64. Providers
+/// refuse a request much larger than this.
+pub const MAX_TURN_IMAGE_BYTES: usize = 20_000_000;
+
+/// Why a turn leaves out an image that no longer fits.
+pub const TURN_FULL: &str = "this turn already holds as many as fit";
+
+/// What the model reads in place of an image it does not get.
+#[must_use]
+pub fn left_out(why: &str) -> String {
+    format!("[an image left out: {why}]")
+}
+
 /// A PNG, JPEG, GIF or WebP, ready to send to any provider.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Image {

@@ -110,6 +110,10 @@ async fn pictures() -> String {
 
 impl Newt {
     async fn start() -> Self {
+        Self::start_with(true).await
+    }
+
+    async fn start_with(private_image_urls: bool) -> Self {
         let store = Store::new(KvStore::new(Memory::default()));
         let backend = StaticBackend {
             system: "You are a helpful agent.".into(),
@@ -124,6 +128,7 @@ impl Newt {
         let runner = Runner::builder(store.clone(), backend, model)
             .config(RunnerConfig {
                 sweep_every: Duration::from_millis(50),
+                private_image_urls,
                 ..RunnerConfig::default()
             })
             .build();
@@ -167,6 +172,10 @@ impl Newt {
             .collect();
         let event = json!({ "id": id, "text": text, "images": images });
         assert_eq!(self.post(&event).await.status(), 202);
+        self.next_seen().await
+    }
+
+    async fn next_seen(&self) -> Vec<String> {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             let seen = self.seen.lock().unwrap().clone();
@@ -187,7 +196,7 @@ async fn the_model_sees_an_events_images_in_its_turn_and_a_marker_afterwards() {
         .await;
     assert_eq!(seen, [GIF, GIF, "Which is better?"]);
 
-    assert_eq!(newt.turn("e2", "", &["a.gif"]).await, [GIF, ""]);
+    assert_eq!(newt.turn("e2", " ", &["a.gif"]).await, [GIF]);
     assert_eq!(
         newt.history.lock().unwrap()[0],
         Message::user_text("[image]\n[image]\nWhich is better?")
@@ -222,7 +231,38 @@ async fn images_newt_cannot_load_are_refused_with_the_event() {
         json!({ "id": "e1", "text": "Look", "images": ["data:image/gif;base64,R0lGODlh"] }),
         json!({ "id": "e1", "text": "Look", "images": vec!["https://a.test/1.gif"; 11] }),
         json!({ "id": "e1", "text": "", "images": [] }),
+        json!({ "id": "e1", "text": "", "images": ["https://a.test/1.gif"], "meta": "\0" }),
     ] {
         assert_eq!(newt.post(&event).await.status(), 400, "{event}");
     }
+}
+
+#[tokio::test]
+async fn an_image_inside_newts_network_is_not_loaded_by_default() {
+    let newt = Newt::start_with(false).await;
+    assert_eq!(
+        newt.turn("e1", "Look", &["a.gif"]).await,
+        [
+            "[an image that did not load: it is not at a public address]",
+            "Look"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_timer_brings_its_images() {
+    let newt = Newt::start().await;
+    let image = format!("{}/a.gif", newt.pictures);
+    let timer = json!({
+        "id": "t1", "due_at": "2026-01-01T09:00:00Z", "text": "Look again", "images": [image],
+    });
+    let set = reqwest::Client::new()
+        .post(format!("{}/v1/agents/shop/sessions/ana/timers", newt.url))
+        .bearer_auth("secret")
+        .json(&timer)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(set.status(), 200);
+    assert_eq!(newt.next_seen().await, [GIF, "Look again"]);
 }

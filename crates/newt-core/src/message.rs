@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::image::{IMAGE_MARKER, Image};
+use crate::image::{IMAGE_MARKER, Image, left_out};
 
 pub const INVALID_ARGUMENTS_KEY: &str = "_newt_invalid_arguments";
 
@@ -61,6 +61,38 @@ impl Message {
             role: self.role,
             parts,
         }
+    }
+
+    /// Takes the images that fit out of `room`, in bytes of base64, and
+    /// replaces every other with a line saying `why`. Whether it replaced any.
+    pub(crate) fn fit_images(&mut self, room: &mut usize, why: &str) -> bool {
+        let mut fits = |image: &Image| match room.checked_sub(image.base64().len()) {
+            Some(rest) => {
+                *room = rest;
+                true
+            }
+            None => false,
+        };
+        let mut replaced = false;
+        for part in &mut self.parts {
+            match part {
+                Part::Image(image) if !fits(image) => {
+                    *part = Part::text(left_out(why));
+                    replaced = true;
+                }
+                Part::ToolResult(result) => {
+                    let before = result.images.len();
+                    result.images.retain(&mut fits);
+                    for _ in result.images.len()..before {
+                        result.content.push('\n');
+                        result.content.push_str(&left_out(why));
+                        replaced = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        replaced
     }
 
     pub fn tool_calls(&self) -> impl Iterator<Item = &ToolCall> {

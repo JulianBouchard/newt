@@ -52,6 +52,8 @@ The model sees a picture only in the turn it came with. After that, history says
 
 This needs a model that takes images. PNG, JPEG, GIF and WebP work, up to 3.75 MB each and 10 per event.
 
+newt won't fetch a URL that points inside your own network, because these URLs often come straight from the people using your app. If your storage has a private address, or you're trying this on localhost, set `private_image_urls = true` under [`[runner]`](../config/#runner).
+
 ## Send an event later
 
 Want the agent to check in on Monday at nine? Set a timer. It's the same event, with a `due_at`:

@@ -9,14 +9,24 @@ use crate::sink::EventSink;
 use crate::tools::{CallContext, Report, ToolHost, ToolOutput};
 use crate::turn::TurnContext;
 
-pub(super) async fn timed_capability(capability: &dyn Capability, call: &ToolCall) -> Timed {
+/// Runs a call the capability answers, and journals its output if the
+/// capability wants that.
+pub(super) async fn timed_capability<J: Journal>(
+    capability: &dyn Capability,
+    call: &ToolCall,
+    journal: &J,
+) -> Timed {
     let started = Instant::now();
-    let output = capability.call(call).await;
-    (crate::nul::clean_output(output), elapsed_ms(started))
+    let output = crate::nul::clean_output(capability.call(call).await);
+    if capability.journals() {
+        record_output(journal, call, &output);
+    }
+    (output, elapsed_ms(started))
 }
 
 /// Runs one host call, passing the progress it reports to the sink and the
-/// task it starts to the journal.
+/// task it starts to the journal. Its output is journaled as soon as it is
+/// there, so a crash while other calls of the step still run does not lose it.
 pub(super) async fn timed_call<H: ToolHost, J: Journal>(
     host: &H,
     call: &ToolCall,
@@ -56,7 +66,9 @@ pub(super) async fn timed_call<H: ToolHost, J: Journal>(
     while let Ok(reported) = reports.try_recv() {
         report(reported);
     }
-    (crate::nul::clean_output(output), elapsed_ms(started))
+    let output = crate::nul::clean_output(output);
+    record_output(journal, call, &output);
+    (output, elapsed_ms(started))
 }
 
 pub(super) fn call_context(

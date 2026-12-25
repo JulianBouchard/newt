@@ -6,7 +6,6 @@ use crate::runner::dry_run::original;
 use crate::runner::images::Images;
 use crate::runner::{Inner, elapsed_ms};
 use crate::sessions::{Lease, PendingEvent};
-use futures_util::future::join_all;
 use newt_core::journal::JournalEntry;
 use newt_core::message::Message;
 use newt_core::prompt::Lane;
@@ -67,7 +66,7 @@ pub(super) async fn event_messages(
     images: &Images,
     events: &[PendingEvent],
 ) -> (Vec<Message>, Lane) {
-    let messages = join_all(events.iter().map(|event| images.message(event))).await;
+    let messages = images.messages(events).await;
     let lane = if events.iter().any(|event| event.interactive) {
         Lane::Interactive
     } else {

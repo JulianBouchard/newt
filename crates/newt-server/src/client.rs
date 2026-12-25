@@ -12,6 +12,9 @@ use serde_json::json;
 const POLL: Duration = Duration::from_millis(300);
 const TURN_TIMEOUT: Duration = Duration::from_mins(5);
 
+/// Tries to delete a session whose turn is being cancelled, [`POLL`] apart.
+const DISCARD_TRIES: usize = 30;
+
 /// A session on a newt server: `{agent}/{key}`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionRef {
@@ -102,6 +105,12 @@ fn turns(entries: Vec<Entry>) -> Vec<Turn> {
         }
     }
     turns
+}
+
+fn is_conflict(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<reqwest::Error>()
+        .is_some_and(|error| error.status() == Some(StatusCode::CONFLICT))
 }
 
 /// A running newt, and the token of the agents whose sessions are used.
@@ -199,6 +208,27 @@ impl Client {
         self.send(self.http.delete(self.url(session, "")))
             .await
             .with_context(|| format!("deleting {session}"))
+    }
+
+    /// Deletes a session even while a turn runs, by cancelling the turn.
+    pub async fn discard(&self, session: &SessionRef) -> anyhow::Result<()> {
+        for _ in 0..DISCARD_TRIES {
+            match self.delete(session).await {
+                Err(error) if is_conflict(&error) => {
+                    let cancelled = self
+                        .send(self.http.post(self.url(session, "/cancel")))
+                        .await;
+                    if let Err(error) = cancelled
+                        && !is_conflict(&error)
+                    {
+                        return Err(error.context(format!("cancelling the turn of {session}")));
+                    }
+                    tokio::time::sleep(POLL).await;
+                }
+                done => return done,
+            }
+        }
+        self.delete(session).await
     }
 
     /// Waits until the session has no pending events and no turn running.

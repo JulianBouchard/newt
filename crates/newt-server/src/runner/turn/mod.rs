@@ -242,7 +242,7 @@ async fn run_one_turn<B: Backend, M: Model>(
             turn_id: &plan.turn_id,
         },
         inner.memory(lease),
-        inner.timers(lease),
+        inner.timers(lease, &plan.turn_id),
     );
     let tee = TeeSink {
         live: &live,

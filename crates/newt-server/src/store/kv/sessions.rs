@@ -33,22 +33,27 @@ fn received_frame(event: &InboundEvent, inbox_id: i64, detail: LiveDetail) -> Va
     Value::Object(frame)
 }
 
-enum Outcome {
+pub(super) enum Outcome {
     Added { inbox_id: i64, live_seq: i64 },
     Existing { inbox_id: i64, hash: Option<String> },
     Full,
 }
 
+pub(super) struct NewEvent {
+    pub(super) event: InboundEvent,
+    pub(super) hash: String,
+    pub(super) detail: LiveDetail,
+    pub(super) max_pending: i64,
+}
+
 /// Adds the event to the session's inbox in `write`, creating the session.
-fn add_event(
+pub(super) fn add_event(
     write: &mut dyn Write,
     agent: &str,
     key: &str,
-    event: &InboundEvent,
-    detail: LiveDetail,
-    hash: &str,
-    max_pending: i64,
+    new: &NewEvent,
 ) -> Result<Outcome, StoreError> {
+    let event = &new.event;
     let now = now_ms();
     let existing = rows::get::<i64>(&*write, &keys::event_id(agent, key, &event.id))?;
     let session = rows::session(&*write, agent, key)?;
@@ -68,7 +73,7 @@ fn add_event(
             hash: stored.and_then(|stored| stored.payload_hash),
         });
     }
-    if row.pending >= max_pending {
+    if row.pending >= new.max_pending {
         if created {
             rows::put_session(write, agent, key, &row)?;
         }
@@ -92,7 +97,7 @@ fn add_event(
             text: event.text.clone(),
             images: event.images.clone(),
             meta: event.meta.clone().filter(|meta| !meta.is_null()),
-            payload_hash: Some(hash.to_owned()),
+            payload_hash: Some(new.hash.clone()),
             received_at: now,
             consumed_at: None,
             dead_letter: None,
@@ -107,7 +112,7 @@ fn add_event(
         &keys::numbered(keys::LIVE, agent, key, live_seq),
         &rows::LiveRow {
             seq: live_seq,
-            event: received_frame(event, inbox_id, detail),
+            event: received_frame(event, inbox_id, new.detail),
             created_at: now,
         },
     )?;
@@ -142,18 +147,37 @@ impl KvStore {
         event: InboundEvent,
         detail: LiveDetail,
     ) -> Result<Accepted, AcceptError> {
-        let max_pending = self.max_pending.cap(&agent);
-        let hash = event.content_hash();
-        let outcome = self
+        let new = NewEvent {
+            hash: event.content_hash(),
+            max_pending: self.max_pending.cap(&agent),
+            event,
+            detail,
+        };
+        let (new, outcome) = self
             .write(true, {
-                let (agent, key, hash) = (agent.clone(), key.clone(), hash.clone());
-                move |write| add_event(write, &agent, &key, &event, detail, &hash, max_pending)
+                let (agent, key) = (agent.clone(), key.clone());
+                move |write| {
+                    let outcome = add_event(write, &agent, &key, &new)?;
+                    Ok((new, outcome))
+                }
             })
             .await?;
+        self.accepted(&agent, &key, &new, outcome)
+    }
+
+    /// Tells listeners of an event that was added, and the caller what came
+    /// of it.
+    pub(super) fn accepted(
+        &self,
+        agent: &str,
+        key: &str,
+        new: &NewEvent,
+        outcome: Outcome,
+    ) -> Result<Accepted, AcceptError> {
         match outcome {
             Outcome::Added { inbox_id, live_seq } => {
-                self.publish(Notified::Inbox(live_topic(&agent, &key)));
-                self.publish(Notified::Live(live_payload(&agent, &key, live_seq)));
+                self.publish(Notified::Inbox(live_topic(agent, key)));
+                self.publish(Notified::Live(live_payload(agent, key, live_seq)));
                 Ok(Accepted {
                     inbox_id,
                     duplicate: false,
@@ -164,7 +188,7 @@ impl KvStore {
                 inbox_id,
                 hash: stored,
             } => {
-                if stored.is_some_and(|stored| stored != hash) {
+                if stored.is_some_and(|stored| stored != new.hash) {
                     return Err(AcceptError::Conflict);
                 }
                 Ok(Accepted {
@@ -173,7 +197,9 @@ impl KvStore {
                     pool_wait_ms: 0,
                 })
             }
-            Outcome::Full => Err(AcceptError::Full { max_pending }),
+            Outcome::Full => Err(AcceptError::Full {
+                max_pending: new.max_pending,
+            }),
         }
     }
 

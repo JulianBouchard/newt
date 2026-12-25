@@ -37,7 +37,7 @@ where
     }
     if let Some(capability) = context.owner(&call.name) {
         return Some(Box::pin(async move {
-            let output = timed_capability(capability, &call).await;
+            let output = timed_capability(capability, &call, &NoJournal).await;
             (call.id, output)
         }));
     }

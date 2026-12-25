@@ -1,4 +1,3 @@
-use futures_util::future::join_all;
 use std::collections::HashSet;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
@@ -120,13 +119,14 @@ impl Steering for SessionSteering {
             };
             let fresh = state.unseen_steers(pending);
             let new = state.not_yet_taken(fresh);
-            join_all(new.iter().map(|event| async {
-                Steered {
+            let messages = state.images.messages(&new).await;
+            new.iter()
+                .zip(messages)
+                .map(|(event, message)| Steered {
                     id: event.inbox_id.to_string(),
-                    message: state.images.message(event).await,
-                }
-            }))
-            .await
+                    message,
+                })
+                .collect()
         }
     }
 

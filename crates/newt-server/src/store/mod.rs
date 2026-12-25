@@ -301,9 +301,11 @@ pub trait Storage: std::fmt::Debug + Send + Sync + 'static {
     /// each, so a session that cannot take its timers holds up no other.
     fn due_timers(&self, limit: i64) -> Owned<Vec<DueTimer>>;
 
-    /// Deletes a timer whose event was accepted, unless it was set again to
-    /// something else since.
-    fn timer_fired(&self, fired: DueTimer) -> Owned<()>;
+    /// Accepts a due timer's event and deletes the timer, both or neither.
+    /// `None` when the timer was deleted or set to something else since it
+    /// was listed.
+    fn fire_timer(&self, due: DueTimer, detail: LiveDetail)
+    -> Owned<Option<Accepted>, AcceptError>;
 
     /// Adds to what the session has spent on `day` (days since 1970, UTC), in
     /// millionths of a dollar. A new day starts from 0.

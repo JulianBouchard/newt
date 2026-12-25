@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::setup::initial_scratch;
 use super::{CallReport, TurnError, TurnSettings};
+use crate::image::{MAX_TURN_IMAGE_BYTES, TURN_FULL};
 use crate::journal::{JournalEntry, Replay};
 use crate::message::{Message, Part};
 
@@ -25,6 +26,8 @@ pub(super) struct TurnState {
     /// The events this turn answers, restated to the model on long turns.
     pub(super) goal: String,
     pub(super) told_over_budget: bool,
+    /// Bytes of base64 left for images.
+    image_room: usize,
 }
 
 impl TurnState {
@@ -34,7 +37,11 @@ impl TurnState {
         replay: Vec<JournalEntry>,
     ) -> Self {
         let goal = goal_of(&events);
-        let (scratch, harness_notes) = initial_scratch(context, events);
+        let (mut scratch, harness_notes) = initial_scratch(context, events);
+        let mut image_room = MAX_TURN_IMAGE_BYTES;
+        for message in &mut scratch {
+            message.fit_images(&mut image_room, TURN_FULL);
+        }
         Self {
             effects: false,
             replay: Replay::new(replay),
@@ -46,7 +53,25 @@ impl TurnState {
             traced: 0,
             goal,
             told_over_budget: false,
+            image_room,
         }
+    }
+
+    /// Adds a message that may bring images, as many as the turn has room for.
+    pub(super) fn add(&mut self, mut message: Message) {
+        message.fit_images(&mut self.image_room, TURN_FULL);
+        self.scratch.push(message);
+    }
+
+    /// Takes every image out of the turn, once the provider refused a
+    /// request. False when there was none, so nothing changed.
+    pub(super) fn drop_images(&mut self) -> bool {
+        self.image_room = 0;
+        let mut dropped = false;
+        for message in &mut self.scratch {
+            dropped |= message.fit_images(&mut 0, "the model's provider refused the request");
+        }
+        dropped
     }
 
     pub(super) fn note(&mut self, text: impl Into<String>) {

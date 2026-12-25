@@ -6,8 +6,9 @@ use crate::event::{Event, EventKind};
 use crate::journal::Journal;
 use crate::message::{Message, Part, Role, ToolCall};
 use crate::prompt::{ModelRequest, Prompt};
-use crate::provider::Model;
+use crate::provider::{Model, ModelResponse};
 use crate::steering::Steering;
+use crate::step::Early;
 use crate::tools::{EndTurn, ToolHost};
 
 pub(super) struct Finish {
@@ -49,28 +50,17 @@ fn text_of(message: &Message) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
-pub(super) async fn drive<M: Model, H: ToolHost, S: Steering, J: Journal>(
+/// The model's next response. When the provider refuses a request that holds
+/// images, it is asked once more without them, as one it cannot read would
+/// fail the turn on every attempt.
+async fn respond<M: Model, H: ToolHost, S: Steering, J: Journal>(
     deps: &TurnDeps<'_, M, H, S, J>,
     context: &TurnContext<'_>,
     settings: &TurnSettings<'_>,
     state: &mut TurnState,
-) -> Result<Finish, TurnError> {
-    let mut reminded = false;
-    let mut unended_text: Option<String> = None;
-    for call in 0..settings.max_model_calls {
-        state.before_call(settings, call)?;
-        let arrived = take_arrivals(deps, state).await;
-        if !arrived.is_empty() {
-            deps.sink.emit(Event::now(EventKind::TurnSteered {
-                session: context.ids.session.to_owned(),
-                turn: context.ids.turn.to_owned(),
-                events: arrived.len(),
-            }));
-            for steered in arrived {
-                state.scratch.push(steered.message);
-                state.steered.push(steered.id);
-            }
-        }
+    call: u32,
+) -> Result<Option<(ModelResponse, Early)>, TurnError> {
+    loop {
         let request = ModelRequest {
             model: settings.model,
             prompt: Prompt {
@@ -96,7 +86,39 @@ pub(super) async fn drive<M: Model, H: ToolHost, S: Steering, J: Journal>(
             &mut state.replay,
             state.traced,
         )
-        .await?;
+        .await;
+        match next {
+            Err(TurnError::Provider(error)) if error.refuses_request() && state.drop_images() => {
+                tracing::warn!(session = context.ids.session, %error, "the provider refused a request with images; asking again without them");
+            }
+            next => return next,
+        }
+    }
+}
+
+pub(super) async fn drive<M: Model, H: ToolHost, S: Steering, J: Journal>(
+    deps: &TurnDeps<'_, M, H, S, J>,
+    context: &TurnContext<'_>,
+    settings: &TurnSettings<'_>,
+    state: &mut TurnState,
+) -> Result<Finish, TurnError> {
+    let mut reminded = false;
+    let mut unended_text: Option<String> = None;
+    for call in 0..settings.max_model_calls {
+        state.before_call(settings, call)?;
+        let arrived = take_arrivals(deps, state).await;
+        if !arrived.is_empty() {
+            deps.sink.emit(Event::now(EventKind::TurnSteered {
+                session: context.ids.session.to_owned(),
+                turn: context.ids.turn.to_owned(),
+                events: arrived.len(),
+            }));
+            for steered in arrived {
+                state.add(steered.message);
+                state.steered.push(steered.id);
+            }
+        }
+        let next = respond(deps, context, settings, state, call).await?;
         state.traced = state.scratch.len();
         let Some((response, mut early)) = next else {
             continue;
@@ -129,7 +151,7 @@ pub(super) async fn drive<M: Model, H: ToolHost, S: Steering, J: Journal>(
             crate::step::run_step(&tool_calls, context, deps, &state.replay, &mut early).await;
         state.summaries.extend(step.summaries);
         state.effects |= step.effects;
-        state.scratch.push(Message {
+        state.add(Message {
             role: Role::User,
             parts: step.results.into_iter().map(Part::ToolResult).collect(),
         });

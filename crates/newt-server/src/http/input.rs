@@ -37,7 +37,7 @@ pub(super) fn is_http(url: &str) -> bool {
     url.starts_with("https://") || url.starts_with("http://")
 }
 
-pub(super) fn images(urls: &[String]) -> Result<(), ApiError> {
+fn images(urls: &[String]) -> Result<(), ApiError> {
     if urls.len() > MAX_IMAGES {
         return Err(ApiError::Invalid("an event takes at most 10 images"));
     }
@@ -47,8 +47,13 @@ pub(super) fn images(urls: &[String]) -> Result<(), ApiError> {
     urls.iter().try_for_each(|url| no_nul(url))
 }
 
-pub(super) fn event_content(text: &str, meta: Option<&Value>) -> Result<(), ApiError> {
-    if text.trim().is_empty() {
+pub(super) fn event_content(
+    text: &str,
+    urls: &[String],
+    meta: Option<&Value>,
+) -> Result<(), ApiError> {
+    images(urls)?;
+    if urls.is_empty() && text.trim().is_empty() {
         return Err(ApiError::Invalid("an event needs text"));
     }
     no_nul(text)?;

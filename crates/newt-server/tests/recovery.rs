@@ -236,6 +236,7 @@ fn runner(
         },
     )
     .config(RunnerConfig {
+        private_image_urls: false,
         lease_ttl: Duration::from_secs(1),
         sweep_every: Duration::from_millis(50),
         shutdown_grace: Duration::from_secs(1),
