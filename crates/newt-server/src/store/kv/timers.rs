@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::rows::{self, SessionRow, now_ms};
-use super::sessions::{NewEvent, Outcome, add_event};
+use super::sessions::{Outcome, add_event};
 use super::{KvStore, Read, Write, keys};
 use crate::store::timers::{DueTimer, MAX_TIMERS, SetTimerError, Timer};
 use crate::store::{AcceptError, Accepted, LiveDetail, StoreError};
@@ -133,13 +133,7 @@ impl KvStore {
         due: DueTimer,
         detail: LiveDetail,
     ) -> Result<Option<Accepted>, AcceptError> {
-        let event = due.timer.event();
-        let new = NewEvent {
-            hash: event.content_hash(),
-            max_pending: self.max_pending.cap(&due.agent),
-            event,
-            detail,
-        };
+        let new = self.new_event(&due.agent, due.timer.event(), detail);
         let (agent, key) = (due.agent.clone(), due.key.clone());
         let (new, outcome) = self
             .write(true, move |write| {

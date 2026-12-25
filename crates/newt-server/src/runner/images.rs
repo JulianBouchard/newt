@@ -37,8 +37,8 @@ impl Images {
     }
 
     /// Events as the model reads them: each one's images, then its text
-    /// unless that is blank. For
-    /// an image that does not load, the model reads why.
+    /// unless that is blank. For an image that does not load, the model reads
+    /// why.
     pub(crate) async fn messages(&self, events: &[PendingEvent]) -> Vec<Message> {
         let urls: Vec<&String> = events.iter().flat_map(|event| &event.images).collect();
         let started = Instant::now();

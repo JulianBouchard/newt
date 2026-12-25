@@ -25,18 +25,19 @@ use std::time::Duration;
 
 use newt_core::capability::Capability;
 use newt_core::provider::Model;
+use newt_core::sink::EventSink;
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::backend::{Backend, Prepared};
-use crate::budget::Budgets;
+use crate::budget::{Budgets, Meter};
 use crate::live::Topics;
 use crate::observe::events::{Observer, Observers, ServerEventKind};
 use crate::observe::metrics::Metrics;
 use crate::runner::cache_keys::{Buckets, CacheKeys};
 use crate::runner::cancel::RunningTurns;
-use crate::runner::capabilities::{CapabilitySource, MemoryLevel};
+use crate::runner::capabilities::{CapabilitySource, MemoryLevel, TurnCapabilities, TurnScope};
 use crate::runner::dry_run::{DryRun, DryRunHost};
 use crate::runner::failures::{FailurePolicy, GiveUpAfter};
 use crate::runner::images::Images;
@@ -172,7 +173,7 @@ impl<B, M> Inner<B, M> {
     }
 
     /// The capabilities that give a turn of the leased session its memory.
-    pub(crate) fn memory(&self, lease: &Lease) -> Vec<Box<dyn Capability>> {
+    fn memory(&self, lease: &Lease) -> Vec<Box<dyn Capability>> {
         self.memory_level(&lease.agent)
             .capabilities(&self.store, lease)
     }
@@ -191,8 +192,41 @@ impl<B, M> Inner<B, M> {
         }
     }
 
+    /// What a turn of the leased session can do beyond the turn itself.
+    pub(crate) fn capabilities<'a, H>(
+        &self,
+        lease: &Lease,
+        turn: &str,
+        prepared: &'a Prepared<H>,
+    ) -> TurnCapabilities<'a>
+    where
+        H: newt_capabilities::skills::SkillSource,
+    {
+        prepared.capabilities(
+            &self.hooks.capabilities,
+            TurnScope {
+                agent: &lease.agent,
+                key: &lease.key,
+                turn_id: turn,
+            },
+            self.memory(lease),
+            self.timers(lease, turn),
+        )
+    }
+
+    /// Passes a turn's events on to `sink`, counting what its calls cost.
+    pub(crate) fn meter<'a, H>(
+        &self,
+        lease: &Lease,
+        prepared: &Prepared<H>,
+        sink: &'a dyn EventSink,
+    ) -> Meter<'a> {
+        self.budgets
+            .meter(&lease.agent, &prepared.settings.model, sink)
+    }
+
     /// The timer tools over the leased session, for an agent that has them.
-    pub(crate) fn timers(&self, lease: &Lease, turn: &str) -> Option<Box<dyn Capability>> {
+    fn timers(&self, lease: &Lease, turn: &str) -> Option<Box<dyn Capability>> {
         self.timers
             .contains(&lease.agent)
             .then(|| capabilities::timers(&self.store, lease, turn))

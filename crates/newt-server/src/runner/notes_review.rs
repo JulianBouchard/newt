@@ -15,7 +15,7 @@ use newt_core::turn::{TurnDeps, TurnInput, TurnSettings, run_turn};
 
 use crate::backend::{Backend, Prepared};
 use crate::runner::Inner;
-use crate::runner::capabilities::{MemoryLevel, TurnScope, refused_in_review};
+use crate::runner::capabilities::{MemoryLevel, refused_in_review};
 use crate::sessions::Lease;
 
 const TURNS_BETWEEN_REVIEWS: u32 = 10;
@@ -70,25 +70,9 @@ async fn review_if_due<B: Backend, M: Model>(
     }
     let history = inner.store.history(lease).await?;
     let turn = uuid::Uuid::now_v7().to_string();
-    let scope = TurnScope {
-        agent: &lease.agent,
-        key: &lease.key,
-        turn_id: &turn,
-    };
-    let capabilities = prepared
-        .capabilities(
-            &inner.hooks.capabilities,
-            scope,
-            inner.memory(lease),
-            inner.timers(lease, &turn),
-        )
-        .for_review();
+    let capabilities = inner.capabilities(lease, &turn, prepared).for_review();
     tracing::info!(agent = %lease.agent, key = %lease.key, "reviewing notes");
-    let meter = inner.budgets.meter(
-        &lease.agent,
-        &prepared.settings.model,
-        &inner.hooks.observers,
-    );
+    let meter = inner.meter(lease, prepared, &inner.hooks.observers);
     let reviewed = run_turn(
         &TurnDeps {
             model: &inner.model,

@@ -1,5 +1,5 @@
 //! A client for the session API of a running newt, for the tools that try an
-//! agent on real conversations: [`replay`](crate::replay) and `newt eval`.
+//! agent: [`replay`](crate::replay), `newt eval` and `newt chat`.
 
 use std::time::{Duration, Instant};
 
@@ -212,7 +212,7 @@ impl Client {
             .with_context(|| format!("sending an event to {session}"))
     }
 
-    pub async fn delete(&self, session: &SessionRef) -> anyhow::Result<()> {
+    async fn delete(&self, session: &SessionRef) -> anyhow::Result<()> {
         self.send(self.http.delete(self.url(session, "")))
             .await
             .with_context(|| format!("deleting {session}"))

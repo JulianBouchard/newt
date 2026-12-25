@@ -47,10 +47,7 @@ impl<H> DryRunHost<'_, H> {
 impl<H: ToolHost> ToolHost for DryRunHost<'_, H> {
     async fn call(&self, call: &ToolCall, context: &CallContext) -> ToolOutput {
         match self.answer(&call.name) {
-            Some(answer) => ToolOutput {
-                summary: Some(answer.to_owned()),
-                ..ToolOutput::ok(answer)
-            },
+            Some(answer) => ToolOutput::kept(answer),
             None => self.host.call(call, context).await,
         }
     }
