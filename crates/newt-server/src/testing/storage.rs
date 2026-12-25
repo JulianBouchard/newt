@@ -88,6 +88,8 @@ macro_rules! __storage_scenarios {
             timers_are_replaced_by_id_listed_soonest_first_and_capped,
             a_due_timer_leaves_with_its_event_or_not_at_all,
             a_timer_waits_for_room_in_the_inbox,
+            a_repeating_timer_goes_off_once_for_all_it_missed,
+            a_repeating_timer_set_again_keeps_the_time_it_is_due,
             each_session_offers_one_due_timer_at_a_time,
             spending_adds_up_within_a_day,
             a_failed_compaction_backs_off,
@@ -823,6 +825,62 @@ pub async fn a_due_timer_leaves_with_its_event_or_not_at_all(make: Make) {
     );
     assert_eq!(fire(&store, &due).await.unwrap(), None);
     assert!(store.session_status(A, "k").await.unwrap().is_none());
+}
+
+/// A timer that repeats every hour from long ago until `until`.
+fn hourly(id: &str, until: &str) -> Timer {
+    let mut hourly = timer(id, LONG_AGO);
+    let repeat = json!({ "every_minutes": 60, "from": LONG_AGO, "until": until });
+    hourly.repeat = Some(serde_json::from_value(repeat).unwrap());
+    hourly
+}
+
+pub async fn a_repeating_timer_goes_off_once_for_all_it_missed(make: Make) {
+    let store = make(HashMap::new());
+    let due = |timer: &Timer| DueTimer {
+        agent: A.to_owned(),
+        key: "k".to_owned(),
+        timer: timer.clone(),
+    };
+    let first = hourly("digest", FAR_AHEAD);
+    store.set_timer(A, "k", first.clone()).await.unwrap();
+    assert!(fire(&store, &due(&first)).await.unwrap().is_some());
+    assert!(fire(&store, &due(&first)).await.unwrap().is_none());
+    assert_eq!(store.due_timers(10).await.unwrap(), []);
+
+    let next = store.timers(A, "k").await.unwrap().remove(0);
+    let ahead = next.due_at - time::OffsetDateTime::now_utc();
+    assert!(
+        ahead.is_positive() && ahead <= time::Duration::HOUR,
+        "{ahead}"
+    );
+    assert_eq!(next.repeat, first.repeat);
+
+    let last = hourly("digest", LONG_AGO);
+    store.set_timer(A, "k", last.clone()).await.unwrap();
+    assert!(fire(&store, &due(&last)).await.unwrap().is_some());
+    assert_eq!(timer_ids(&store, "k").await, NONE);
+}
+
+pub async fn a_repeating_timer_set_again_keeps_the_time_it_is_due(make: Make) {
+    let store = make(HashMap::new());
+    let overdue = hourly("digest", FAR_AHEAD);
+    store.set_timer(A, "k", overdue.clone()).await.unwrap();
+    let mut again = overdue.clone();
+    again.due_at += time::Duration::days(36_500);
+    "Send the digest, short".clone_into(&mut again.text);
+    store.set_timer(A, "k", again.clone()).await.unwrap();
+    let held = store.timers(A, "k").await.unwrap();
+    assert_eq!(
+        (held[0].due_at, &held[0].text),
+        (overdue.due_at, &again.text)
+    );
+    assert_eq!(store.due_timers(10).await.unwrap().len(), 1);
+
+    again.repeat = hourly("digest", "2198-01-01T00:00:00Z").repeat;
+    store.set_timer(A, "k", again.clone()).await.unwrap();
+    assert_eq!(store.timers(A, "k").await.unwrap(), [again]);
+    assert_eq!(store.due_timers(10).await.unwrap(), []);
 }
 
 pub async fn a_timer_waits_for_room_in_the_inbox(make: Make) {

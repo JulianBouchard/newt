@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 
 use super::rows::{self, SessionRow, now_ms};
 use super::sessions::{Outcome, add_event};
@@ -21,6 +22,18 @@ struct Entry {
     agent: String,
     key: String,
     id: String,
+}
+
+fn put(write: &mut dyn Write, agent: String, key: String, timer: &Timer) -> Result<(), StoreError> {
+    rows::put(write, &keys::timer(&agent, &key, &timer.id), timer)?;
+    let index_key = keys::timer_due(timer.due_ms(), &agent, &key, &timer.id);
+    let row = Entry {
+        due_ms: timer.due_ms(),
+        agent,
+        key,
+        id: timer.id.clone(),
+    };
+    rows::put(write, &index_key, &row)
 }
 
 fn remove(write: &mut dyn Write, agent: &str, key: &str, timer: &Timer) -> Result<(), StoreError> {
@@ -74,11 +87,14 @@ impl KvStore {
     ) -> Result<(), SetTimerError> {
         self.write_with(true, move |write| {
             let held = rows::scan::<Timer>(&*write, &keys::session(keys::TIMER, &agent, &key))?;
-            match held.iter().find(|held| held.id == timer.id) {
-                Some(replaced) => remove(write, &agent, &key, replaced)?,
+            let timer = match held.iter().find(|held| held.id == timer.id) {
+                Some(replaced) => {
+                    remove(write, &agent, &key, replaced)?;
+                    timer.replacing(replaced)
+                }
                 None if held.len() >= MAX_TIMERS => return Err(SetTimerError::Full),
-                None => {}
-            }
+                None => timer,
+            };
             if rows::session(&*write, &agent, &key)?.is_none() {
                 let created = SessionRow {
                     created_at: now_ms(),
@@ -86,16 +102,7 @@ impl KvStore {
                 };
                 rows::put_session(write, &agent, &key, &created)?;
             }
-            rows::put(write, &keys::timer(&agent, &key, &timer.id), &timer)?;
-            let index_key = keys::timer_due(timer.due_ms(), &agent, &key, &timer.id);
-            let row = Entry {
-                due_ms: timer.due_ms(),
-                agent,
-                key,
-                id: timer.id,
-            };
-            rows::put(write, &index_key, &row)?;
-            Ok(())
+            Ok(put(write, agent, key, &timer)?)
         })
         .await
     }
@@ -144,6 +151,9 @@ impl KvStore {
                 let outcome = add_event(write, &due.agent, &due.key, &new)?;
                 if !matches!(outcome, Outcome::Full) {
                     remove(write, &due.agent, &due.key, &due.timer)?;
+                    if let Some(next) = due.timer.after(OffsetDateTime::now_utc()) {
+                        put(write, due.agent, due.key, &next)?;
+                    }
                 }
                 Ok((new, Some(outcome)))
             })

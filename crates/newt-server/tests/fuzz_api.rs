@@ -159,6 +159,46 @@ async fn arbitrary_timers_never_fail_the_server(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn arbitrary_repeats_never_fail_the_server(pool: PgPool) {
+    let base = start(pool).await;
+    let client = reqwest::Client::new();
+    let url = format!("{base}/v1/agents/assistant/sessions/s/timers");
+    let date = || {
+        proptest::sample::select(vec![
+            Value::Null,
+            json!("0000-01-01T00:00:00Z"),
+            json!("2027-01-04T09:00:00.5+01:00"),
+            json!("9999-12-31T23:59:59Z"),
+            json!("soon"),
+        ])
+    };
+    let how = prop_oneof![
+        ("[0-9*/,LW#?-]{1,5}( [0-9*/,LW#?-]{1,5}){4}", weird_text())
+            .prop_map(|(cron, zone)| json!({ "cron": cron, "timezone": zone })),
+        "[0-9*/,LW#?-]{1,5}( [0-9*/,LW#?-]{1,5}){4}".prop_map(|cron| json!({ "cron": cron })),
+        any::<u32>().prop_map(|minutes| json!({ "every_minutes": minutes })),
+        json_value(),
+    ];
+    for (mut repeat, from, until) in samples((how, date(), date())) {
+        if let Some(repeat) = repeat.as_object_mut() {
+            repeat.insert("from".to_owned(), from);
+            repeat.insert("until".to_owned(), until);
+        }
+        let body = json!({ "id": "t", "text": "hi", "repeat": repeat }).to_string();
+        let (status, answer) = send(
+            &client,
+            Method::POST,
+            &url,
+            Some("secret"),
+            None,
+            body.clone().into_bytes(),
+        )
+        .await;
+        assert_contract(&body, status, &answer);
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn arbitrary_cancel_bodies_never_fail_the_server(pool: PgPool) {
     let base = start(pool).await;
     let client = reqwest::Client::new();

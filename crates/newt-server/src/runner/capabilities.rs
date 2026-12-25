@@ -148,15 +148,21 @@ impl TimerStore for LeasedSession {
     }
 
     fn set(&self, timer: AgentTimer) -> BoxFuture<'_, Result<(), String>> {
+        let ending = if timer.repeat.is_some() {
+            "If nothing is left to do this time, do nothing. It goes off again until you cancel it, so cancel it once it is no longer wanted."
+        } else {
+            "If nothing is left to do, do nothing."
+        };
         let timer = Timer {
             images: Vec::new(),
             id: format!("{AGENT_TIMER}{}", timer.id),
             due_at: timer.due_at,
+            repeat: timer.repeat,
             kind: InboundKind::Signal,
             policy: Policy::Queue,
             priority: Priority::Background,
             text: format!(
-                "A timer you set went off: {}\n\nThings may have changed since you set it, so check before you act. If nothing is left to do, do nothing.",
+                "A timer you set went off: {}\n\nThings may have changed since you set it, so check before you act. {ending}",
                 timer.note
             ),
             meta: Some(json!({ "timer": { "id": timer.id, "note": timer.note } })),
@@ -199,6 +205,7 @@ fn agent_timer(timer: &Timer) -> Option<AgentTimer> {
     Some(AgentTimer {
         id: timer.id.strip_prefix(AGENT_TIMER)?.to_owned(),
         due_at: timer.due_at,
+        repeat: timer.repeat.clone(),
         note: timer.meta.as_ref()?["timer"]["note"].as_str()?.to_owned(),
     })
 }
