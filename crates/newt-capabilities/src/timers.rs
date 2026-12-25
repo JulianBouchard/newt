@@ -3,15 +3,15 @@
 use futures_util::future::BoxFuture;
 use newt_core::capability::Capability;
 use newt_core::message::ToolCall;
-use newt_core::prompt::ToolSpec;
+use newt_core::prompt::{ToolSpec, fnv1a_hex};
 use newt_core::tools::{Retention, ToolDef, ToolOutput};
 use serde::Deserialize;
 use serde_json::json;
 use time::format_description::well_known::Rfc3339;
 use time::{Duration, OffsetDateTime};
 
-pub const SET_TIMER: &str = "set_timer";
-pub const CANCEL_TIMER: &str = "cancel_timer";
+const SET_TIMER: &str = "set_timer";
+const CANCEL_TIMER: &str = "cancel_timer";
 
 const NOTE_LIMIT: usize = 1000;
 
@@ -73,10 +73,7 @@ impl<S: TimerStore> Timers<S> {
         };
         let done = format!("Timer {} set for {}.", timer.id, told(timer.due_at));
         match self.store.set(timer).await {
-            Ok(()) => ToolOutput {
-                summary: Some(done.clone()),
-                ..ToolOutput::ok(done)
-            },
+            Ok(()) => ToolOutput::kept(done),
             Err(message) => ToolOutput::error(message),
         }
     }
@@ -87,13 +84,7 @@ impl<S: TimerStore> Timers<S> {
             Err(message) => return ToolOutput::error(message),
         };
         match self.store.cancel(id.clone()).await {
-            Ok(true) => {
-                let done = format!("Timer {id} cancelled.");
-                ToolOutput {
-                    summary: Some(done.clone()),
-                    ..ToolOutput::ok(done)
-                }
-            }
+            Ok(true) => ToolOutput::kept(format!("Timer {id} cancelled.")),
             Ok(false) => ToolOutput::error(format!("No timer {id}; it may have gone off already.")),
             Err(message) => ToolOutput::error(message),
         }
@@ -224,11 +215,9 @@ impl SetTimer {
 /// call that runs again after a crash sets one timer. Call ids alone repeat
 /// from turn to turn with some providers.
 fn short_id(turn: &str, call: &str) -> String {
-    let bytes = turn.bytes().chain(call.bytes());
-    let hash = bytes.fold(0x811c_9dc5_u32, |hash, byte| {
-        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
-    });
-    format!("{hash:08x}")
+    let mut id = fnv1a_hex(format!("{turn}/{call}").as_bytes());
+    id.truncate(8);
+    id
 }
 
 fn told(at: OffsetDateTime) -> String {

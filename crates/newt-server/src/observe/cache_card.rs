@@ -142,7 +142,7 @@ impl Prices {
         clippy::cast_precision_loss,
         reason = "token counts are far below 2^52"
     )]
-    pub fn dollars(self, input: u64, cached: u64, output: u64) -> f64 {
+    pub(crate) fn dollars(self, input: u64, cached: u64, output: u64) -> f64 {
         let uncached = input.saturating_sub(cached);
         (uncached as f64 * self.input + cached as f64 * self.cached + output as f64 * self.output)
             / 1_000_000.0

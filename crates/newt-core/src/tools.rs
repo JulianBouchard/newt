@@ -97,6 +97,15 @@ impl ToolOutput {
         }
     }
 
+    /// A result history keeps as it is.
+    pub fn kept(content: impl Into<String>) -> Self {
+        let content = content.into();
+        Self {
+            summary: Some(content.clone()),
+            ..Self::ok(content)
+        }
+    }
+
     pub fn error(content: impl Into<String>) -> Self {
         Self {
             content: content.into(),

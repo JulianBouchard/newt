@@ -140,6 +140,20 @@ impl KvStore {
         })
     }
 
+    pub(super) fn new_event(
+        &self,
+        agent: &str,
+        event: InboundEvent,
+        detail: LiveDetail,
+    ) -> NewEvent {
+        NewEvent {
+            hash: event.content_hash(),
+            max_pending: self.max_pending.cap(agent),
+            event,
+            detail,
+        }
+    }
+
     pub(super) async fn accept(
         &self,
         agent: String,
@@ -147,12 +161,7 @@ impl KvStore {
         event: InboundEvent,
         detail: LiveDetail,
     ) -> Result<Accepted, AcceptError> {
-        let new = NewEvent {
-            hash: event.content_hash(),
-            max_pending: self.max_pending.cap(&agent),
-            event,
-            detail,
-        };
+        let new = self.new_event(&agent, event, detail);
         let (new, outcome) = self
             .write(true, {
                 let (agent, key) = (agent.clone(), key.clone());

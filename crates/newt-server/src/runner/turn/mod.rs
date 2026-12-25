@@ -234,24 +234,13 @@ async fn run_one_turn<B: Backend, M: Model>(
         None => &*inner.hooks.history,
     };
     inner.metrics.count(Counter::TurnsStarted);
-    let capabilities = prepared.capabilities(
-        &inner.hooks.capabilities,
-        crate::runner::capabilities::TurnScope {
-            agent: &lease.agent,
-            key: &lease.key,
-            turn_id: &plan.turn_id,
-        },
-        inner.memory(lease),
-        inner.timers(lease, &plan.turn_id),
-    );
+    let capabilities = inner.capabilities(lease, &plan.turn_id, &prepared);
     let tee = TeeSink {
         live: &live,
         observers: &inner.hooks.observers,
         on_model_call: Some(&count_model_call),
     };
-    let meter = inner
-        .budgets
-        .meter(&lease.agent, &prepared.settings.model, &tee);
+    let meter = inner.meter(lease, &prepared, &tee);
     let result = run_turn(
         &TurnDeps {
             model: &inner.model,

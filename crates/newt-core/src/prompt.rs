@@ -179,7 +179,7 @@ impl Write for Both<'_> {
 }
 
 /// The FNV-1a hash of `bytes` in hex.
-pub(crate) fn fnv1a_hex(bytes: &[u8]) -> String {
+pub fn fnv1a_hex(bytes: &[u8]) -> String {
     let mut hashed = Fnv::default();
     hashed.update(bytes);
     hashed.hex()

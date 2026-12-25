@@ -152,11 +152,9 @@ impl Case {
 /// the events sent next.
 struct Start {
     from: Option<SessionRef>,
-    /// The last turn copied; `None` with a `from` copies all of it.
+    /// The last turn copied; none for a case on a session's first turn,
+    /// which starts empty.
     through: Option<String>,
-    /// Whether anything is copied: a case on a session's first turn starts
-    /// empty.
-    copies: bool,
     events: Vec<String>,
 }
 
@@ -180,7 +178,7 @@ impl Start {
             );
             again = turns.drain(turn..).next();
         }
-        let through = case.turn.and(turns.last()).map(|last| last.id.clone());
+        let through = turns.last().map(|last| last.id.clone());
         let events = match (&case.event, again) {
             (Some(event), _) => vec![event.clone()],
             (None, Some(Turn { events, .. })) => events,
@@ -190,7 +188,6 @@ impl Start {
         Ok(Self {
             from,
             through,
-            copies: !turns.is_empty(),
             events,
         })
     }
@@ -207,8 +204,8 @@ impl Start {
 }
 
 async fn run_once(client: &Client, start: &Start, session: &SessionRef) -> anyhow::Result<Ran> {
-    if let Some(from) = start.from.as_ref().filter(|_| start.copies) {
-        client.fork(from, session, start.through.as_deref()).await?;
+    if let (Some(from), Some(through)) = (&start.from, &start.through) {
+        client.fork(from, session, Some(through)).await?;
     }
     let before = client.turns(session).await?.len();
     for (number, event) in start.events.iter().enumerate() {

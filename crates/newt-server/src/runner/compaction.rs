@@ -33,22 +33,9 @@ pub(crate) async fn compact_if_over_budget<B: Backend, M: Model>(
     let turn_id = uuid::Uuid::now_v7().to_string();
     let session = format!("{}/{}", lease.agent, lease.key);
     let cancel = inner.turns.child_token();
-    let meter = inner.budgets.meter(
-        &lease.agent,
-        &prepared.settings.model,
-        &inner.hooks.observers,
-    );
+    let meter = inner.meter(lease, prepared, &inner.hooks.observers);
     tracing::info!(agent = %lease.agent, key = %lease.key, tokens_before, budget, "compacting session history");
-    let capabilities = prepared.capabilities(
-        &inner.hooks.capabilities,
-        crate::runner::capabilities::TurnScope {
-            agent: &lease.agent,
-            key: &lease.key,
-            turn_id: &turn_id,
-        },
-        inner.memory(lease),
-        inner.timers(lease, &turn_id),
-    );
+    let capabilities = inner.capabilities(lease, &turn_id, prepared);
     let result = run_turn(
         &TurnDeps {
             model: &inner.model,
