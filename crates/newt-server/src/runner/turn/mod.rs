@@ -8,7 +8,7 @@ use crate::live::{Channel, Watch};
 use crate::observe::counters::Counter;
 use crate::observe::events::ServerEventKind;
 use crate::runner::journal::TurnJournal;
-use crate::runner::sinks::{LiveSink, TeeSink};
+use crate::runner::sinks::{LiveSink, TeeSink, Unanswered, announce};
 use crate::runner::steering::SessionSteering;
 use crate::runner::{Inner, elapsed_ms};
 use crate::sessions::Lease;
@@ -48,7 +48,7 @@ pub(crate) async fn run_session<B: Backend, M: Model>(
     };
     if let Err(error) = &result {
         tracing::error!(%error, agent, key, "session failed, releasing its lease");
-        retry_later(inner, &lease).await?;
+        retry_later(inner, &lease, "newt could not run the session, see its log").await?;
     }
     result
 }
@@ -57,16 +57,33 @@ pub(crate) async fn run_session<B: Backend, M: Model>(
 /// budget was raised.
 const BUDGET_CHECK: std::time::Duration = std::time::Duration::from_mins(5);
 
-async fn retry_later<B: Backend, M: Model>(
-    inner: &Inner<B, M>,
-    lease: &Lease,
-) -> anyhow::Result<i32> {
+/// Releases the lease and has the session wait before its next turn. Returns
+/// how many attempts have failed in a row.
+async fn back_off<B: Backend, M: Model>(inner: &Inner<B, M>, lease: &Lease) -> anyhow::Result<i32> {
     let attempts = inner
         .store
         .release_with_backoff(lease, inner.config.backoff_base.as_secs_f64())
         .await?;
     inner.metrics.count(Counter::Retries);
     Ok(attempts)
+}
+
+/// Releases the lease for a later attempt, and tells the session's live feed
+/// why there is no answer yet.
+async fn retry_later<B: Backend, M: Model>(
+    inner: &Inner<B, M>,
+    lease: &Lease,
+    error: &str,
+) -> anyhow::Result<()> {
+    let attempts = back_off(inner, lease).await?;
+    announce(
+        &inner.store,
+        &inner.notifications,
+        lease,
+        Unanswered::Retrying { attempts, error },
+    )
+    .await;
+    Ok(())
 }
 
 async fn session_loop<B: Backend, M: Model>(

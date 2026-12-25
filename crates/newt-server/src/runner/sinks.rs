@@ -3,11 +3,14 @@ use newt_core::sink::EventSink;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use serde::Serialize;
+use time::OffsetDateTime;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::live::{Frame, Topics};
 use crate::observe::events::Observers;
+use crate::sessions::Lease;
 use crate::store::{Store, live_topic};
 
 const LIVE_BUFFER: usize = 256;
@@ -122,6 +125,59 @@ async fn write_live(
     }
     if owed && let Err(error) = store.notify_live(&agent, &key, newest).await {
         tracing::error!(%error, %agent, %key, "could not announce live events");
+    }
+}
+
+/// What the live feed says about events that got no answer.
+#[derive(Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(crate) enum Unanswered<'a> {
+    /// They are kept, and a turn is tried again.
+    Retrying { attempts: i32, error: &'a str },
+    /// They are used up.
+    GaveUp {
+        turn: &'a str,
+        inbox_ids: Vec<i64>,
+        reason: String,
+    },
+}
+
+#[derive(Serialize)]
+struct UnansweredFrame<'a> {
+    #[serde(with = "time::serde::rfc3339")]
+    at: OffsetDateTime,
+    session: String,
+    #[serde(flatten)]
+    what: Unanswered<'a>,
+}
+
+/// Tells a session's live feed about events that got no answer. A feed that
+/// misses it is no reason to fail the session, so an error is only logged.
+pub(crate) async fn announce(
+    store: &Store,
+    local: &Topics,
+    Lease { agent, key, .. }: &Lease,
+    what: Unanswered<'_>,
+) {
+    let frame = UnansweredFrame {
+        at: OffsetDateTime::now_utc(),
+        session: format!("{agent}/{key}"),
+        what,
+    };
+    let frame = match serde_json::to_value(frame) {
+        Ok(frame) => frame,
+        Err(error) => {
+            tracing::error!(%error, "could not encode a live event");
+            return;
+        }
+    };
+    let text = Arc::from(frame.to_string());
+    match store.append_live_batch(agent, key, vec![frame], true).await {
+        Ok(Some(seq)) => {
+            local.append_live(&live_topic(agent, key), Some(vec![Frame { seq, text }]));
+        }
+        Ok(None) => {}
+        Err(error) => tracing::error!(%error, %agent, %key, "could not append a live event"),
     }
 }
 

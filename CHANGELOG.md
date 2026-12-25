@@ -34,6 +34,7 @@ Make the newt that fits: `newt loadout` and the [Customize page](https://newt.ju
   - **Library users:** `DryRun` in `AgentOptions`, and `newt_server::client`, which `Replay` now uses.
 - **A long tool call survives a restart of newt.** When an MCP server runs a call as a task, newt now journals the task's id. After a crash or a deploy, the resumed turn waits for that task and gets its result, where it used to tell the agent the outcome was unknown. A poll that gets no answer is tried again until the server has been silent for 90 seconds, so a task also survives a restart of its server, and the task's `statusMessage` shows up as progress on the live feed. A newt older than this cannot resume a turn that has such an entry in its journal, so let running turns finish before you roll back.
   - **Library users:** `Progress` carries a `Report` (`Progress` or `Task`), `CallContext::task` tells a host which task to wait for, and `JournalEntry::TaskStarted` is new.
+- **The live feed says when there's no answer.** `retrying` comes after each failed try, with the error, also when the agent core is down and no turn could start; before, the feed said nothing then. `gave_up` comes when newt won't try again, with the `inbox_ids` of the events it gave up on. `newt chat` shows both, and `/chat` ends its stream with an error on `gave_up`.
 
 ### Changed
 

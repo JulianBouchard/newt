@@ -90,7 +90,7 @@ impl UiStream {
                 out.push(json!({ "type": "finish", "finishReason": "stop" }));
                 self.finished = true;
             }
-            "turn_failed" => {
+            "turn_failed" | "gave_up" => {
                 self.close_step(&mut out);
                 out.push(json!({ "type": "error", "errorText": TURN_FAILED_TEXT }));
                 out.push(json!({ "type": "finish", "finishReason": "error" }));

@@ -1,9 +1,10 @@
 use super::preparation::TurnPlan;
-use super::retry_later;
+use super::{back_off, retry_later};
 use crate::backend::{Backend, Prepared, SessionState, TurnEvent, TurnState};
 use crate::observe::counters::Counter;
 use crate::observe::events::ServerEventKind;
 use crate::runner::failures::{AfterFailure, FailedTurn};
+use crate::runner::sinks::{Unanswered, announce};
 use crate::runner::{Inner, elapsed_ms};
 use crate::sessions::{CommitError, Lease, PendingEvent, TurnCommit};
 use newt_core::message::Message;
@@ -199,7 +200,7 @@ pub(super) async fn finish_turn<B: Backend, M: Model>(
         return Ok(true);
     }
     if effects {
-        retry_later(inner, lease).await?;
+        back_off(inner, lease).await?;
         return Ok(false);
     }
     let attempts = if cancelled {
@@ -214,7 +215,7 @@ pub(super) async fn finish_turn<B: Backend, M: Model>(
         attempts,
     });
     let AfterFailure::DeadLetter { reason } = decision else {
-        retry_later(inner, lease).await?;
+        retry_later(inner, lease, &error.to_string()).await?;
         return Ok(false);
     };
     if !cancelled {
@@ -257,16 +258,7 @@ pub(super) async fn given_up_before_running<B: Backend, M: Model>(
     };
     tracing::error!(attempts = lease.failed_attempts, agent = %lease.agent, key = %lease.key, "giving up on a turn picked up again too often, dead-lettering its events");
     let consumed: Vec<i64> = plan.events.iter().map(|event| event.inbox_id).collect();
-    let count = consumed.len();
-    if inner
-        .store
-        .dead_letter(lease, consumed, reason, None)
-        .await?
-    {
-        inner.metrics.count_many(Counter::DeadLetters, count);
-    } else {
-        tracing::warn!(agent = %lease.agent, key = %lease.key, "lease lost before the events were dead-lettered");
-    }
+    dead_letter(inner, lease, &plan.turn_id, consumed, reason, None).await?;
     Ok(true)
 }
 
@@ -278,21 +270,40 @@ async fn give_up<B: Backend, M: Model>(
     consumed: Vec<i64>,
     reason: String,
 ) -> anyhow::Result<()> {
-    let count = consumed.len();
     let turn_end = ending.payload(turn_id, Outcome::DeadLettered, None)?;
+    if dead_letter(inner, lease, turn_id, consumed, reason, turn_end).await? && ending.turn_end {
+        inner.turn_ends.notify_one();
+    }
+    Ok(())
+}
+
+/// Consumes the events unanswered and tells the session's live feed. Returns
+/// whether the lease still held.
+async fn dead_letter<B: Backend, M: Model>(
+    inner: &Inner<B, M>,
+    lease: &Lease,
+    turn_id: &str,
+    consumed: Vec<i64>,
+    reason: String,
+    turn_end: Option<Value>,
+) -> anyhow::Result<bool> {
+    let count = consumed.len();
+    let what = Unanswered::GaveUp {
+        turn: turn_id,
+        inbox_ids: consumed.clone(),
+        reason: reason.clone(),
+    };
     if !inner
         .store
         .dead_letter(lease, consumed, reason, turn_end)
         .await?
     {
         tracing::warn!(agent = %lease.agent, key = %lease.key, "lease lost before the events were dead-lettered");
-        return Ok(());
+        return Ok(false);
     }
     inner.metrics.count_many(Counter::DeadLetters, count);
-    if ending.turn_end {
-        inner.turn_ends.notify_one();
-    }
-    Ok(())
+    announce(&inner.store, &inner.notifications, lease, what).await;
+    Ok(true)
 }
 
 #[cfg(test)]
