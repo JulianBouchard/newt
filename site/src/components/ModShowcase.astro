@@ -23,7 +23,7 @@ const mods = await showcaseMods(Astro.props.builtin);
               <Badge text={SLOT_LABELS[slot]} variant="note" />
             ))}
             {data.contract.map((contract) => (
-              <Badge text={`${contract} contract ✓`} variant="success" />
+              <Badge text={`${contract} tests ✓`} variant="success" />
             ))}
             {data.by === "newt" && !data.builtin && <Badge text="first-party" variant="tip" />}
           </span>

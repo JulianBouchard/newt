@@ -1,0 +1,21 @@
+---
+title: "Customize your newt"
+sidebar:
+  label: "Customize"
+description: Pick your newt's memory, database, durability, retries, logging, model and mods, and get the server.toml and the commands to run it.
+tableOfContents: false
+---
+
+import CustomizeNewt from "../../components/customize/CustomizeNewt.astro";
+
+Pick what you want your newt to have. The drawing and the stats change as you go, and at the bottom you get a `server.toml` and the commands to run it. Not sure about something? Leave it, the defaults work well on one machine.
+
+<CustomizeNewt />
+
+Prefer the terminal? `newt loadout` writes the same `server.toml`, and `newt loadout --list` shows every option.
+
+## See also
+
+- [Configuration](../configuration/): every setting in `server.toml`.
+- [Mods](../mods/): add your own parts to newt, with or without Docker.
+- [Build your agent](../agent-core/): the MCP server newt runs as your agent.

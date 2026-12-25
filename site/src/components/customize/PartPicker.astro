@@ -1,0 +1,125 @@
+---
+import type { Catalogue } from "./catalogue";
+
+interface Props {
+  catalogue: Catalogue;
+}
+
+const { slot, mod } = Astro.props.catalogue;
+const groups = [
+  ...slot.map(({ id, title, about, part, default: chosen }) => ({ id, title, about, part, chosen, type: "radio" as const })),
+  { id: "mods", title: "Mods", about: "Extras you build into newt. Pick as many as you like.", part: mod, chosen: undefined, type: "checkbox" as const },
+];
+---
+
+<form class="parts" autocomplete="off">
+  {
+    groups.map(({ id, title, about, part, chosen, type }, index) => (
+      <fieldset id={`choose-${id}`}>
+        <legend><span class="number">{index + 1}</span> {title}</legend>
+        <p class="about">{about}</p>
+        {part.map((option) => {
+          const inputId = type === "radio" ? `${id}-${option.id}` : `mod-${option.id}`;
+          return (
+            <label class="part">
+              <input type={type} id={inputId} name={type === "radio" ? id : "mod"} value={option.id} checked={option.id === chosen} />
+              <span>
+                <strong>{option.title}</strong>
+                <span class="about">{option.about}</span>
+              </span>
+            </label>
+          );
+        })}
+      </fieldset>
+    ))
+  }
+</form>
+
+<style>
+  .parts {
+    display: grid;
+    gap: 1.75rem;
+    min-width: 0;
+  }
+
+  fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    scroll-margin-top: var(--covered-height);
+  }
+
+  legend {
+    padding: 0;
+    font-family: var(--newt-font-display);
+    font-size: 1.25rem;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    color: var(--sl-color-white);
+  }
+
+  .number {
+    display: inline-grid;
+    place-items: center;
+    width: 1.4rem;
+    height: 1.4rem;
+    margin-inline-end: 0.2rem;
+    border: 1.5px solid currentColor;
+    border-radius: 50%;
+    font-family: var(--sl-font-mono);
+    font-size: 0.8rem;
+    letter-spacing: 0;
+    vertical-align: 0.1em;
+  }
+
+  .about {
+    display: block;
+    margin: 0;
+    font-size: var(--sl-text-sm);
+    line-height: 1.45;
+    color: var(--sl-color-gray-2);
+  }
+
+  .part {
+    display: flex;
+    gap: 0.75rem;
+    min-height: 44px;
+    box-sizing: border-box;
+    margin-top: 0.5rem;
+    padding: 0.6rem 0.8rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.6rem;
+    cursor: pointer;
+    transition: border-color 0.2s ease, background-color 0.2s ease;
+  }
+
+  .part:hover {
+    border-color: var(--newt-orange);
+  }
+
+  .part:has(:checked) {
+    border-color: var(--newt-orange);
+    background: color-mix(in srgb, var(--newt-orange) 10%, transparent);
+  }
+
+  .part:has(:focus-visible) {
+    outline: 2px solid var(--sl-color-text-accent);
+    outline-offset: 2px;
+  }
+
+  .part strong {
+    color: var(--sl-color-white);
+    font-weight: 600;
+  }
+
+  input {
+    flex: none;
+    width: 1.1rem;
+    height: 1.1rem;
+    margin: 0.2rem 0 0;
+    accent-color: var(--sl-color-accent);
+    outline: none;
+    scroll-margin-block: var(--covered-height) 5rem;
+  }
+</style>

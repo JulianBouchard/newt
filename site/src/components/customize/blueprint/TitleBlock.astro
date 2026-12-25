@@ -1,0 +1,25 @@
+---
+interface Props {
+  version: string;
+  designation: string;
+  binary: string;
+}
+
+const { version, designation, binary } = Astro.props;
+---
+
+<g aria-hidden="true">
+  <path d="M934 602H1178V632M934 602V632M1034 602V632" class="solid" stroke-width="1.6" />
+  <text x="984" y="623" class="label">REV A</text>
+  <text x="1106" y="623" class="label">DRAFT</text>
+  <path d="M690 632H1178V760H690ZM690 674H1178M690 717H1178M934 674V760" class="solid" stroke-width="2" />
+  <text x="704" y="662" class="heading">NEWT AGENT RUNTIME</text>
+  <g class="field">
+    <text x="704" y="702">TYPE</text>
+    <text x="948" y="702">REL</text>
+    <text x="704" y="745">SHEET 1  SCALE NONE</text>
+  </g>
+  <text x="758" y="703" data-output="designation">{designation}</text>
+  <text x="992" y="703">v{version}</text>
+  <text x="948" y="746" data-output="binary">{binary}</text>
+</g>

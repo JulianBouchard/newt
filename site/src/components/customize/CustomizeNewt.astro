@@ -1,0 +1,185 @@
+---
+import Blueprint from "./blueprint/Blueprint.astro";
+import { loadCatalogue } from "./catalogue";
+import { defaultLoadout, loadoutCommand, TARGETS, verdict } from "./loadout";
+import LoadoutOutput from "./LoadoutOutput.astro";
+import PartPicker from "./PartPicker.astro";
+import StatPanel from "./StatPanel.astro";
+
+const catalogue = await loadCatalogue();
+const loadout = defaultLoadout(catalogue);
+const partIds = [...catalogue.slot.flatMap(({ id, part }) => part.map((option) => `${id}-${option.id}`)), ...catalogue.mod.map(({ id }) => `mod-${id}`)];
+const groupIds = [...catalogue.slot.map(({ id }) => id), "mods"];
+
+const switches = [
+  ...partIds.map((id) => `.workshop:has([id="${id}"]:checked) [data-part~="${id}"]{display:inline}`),
+  ...TARGETS.map(({ id }) => `.workshop:has(#target-${id}:checked) [data-target="${id}"]{display:block}`),
+  `.workshop:not(:has([name="mod"]:checked)) [data-part="mod-none"]{display:inline}`,
+  ...groupIds.map((id) => `.workshop:is([data-changed="${id}"],:has(#choose-${id}:is(:hover,:focus-within))) [href="#choose-${id}"]{color:var(--sl-color-accent)}`),
+].join("");
+const data = JSON.stringify(catalogue, (key, value) => (["about", "spec"].includes(key) ? undefined : value)).replaceAll("<", "\\u003c");
+---
+
+<newt-workshop class="workshop not-content">
+  <noscript>
+    <p>Without JavaScript the drawing still follows your choices, but the <code>server.toml</code> and the commands only show the default newt. Run <code>newt loadout</code> to get yours.</p>
+  </noscript>
+  <div class="bench">
+    <div class="picture">
+      <Blueprint catalogue={catalogue} loadout={loadout} />
+      <StatPanel catalogue={catalogue} loadout={loadout} />
+      <p class="verdict">
+        <span role="status">{verdict(catalogue, loadout).text}</span>{" "}
+        <a href="#server-toml">Get your server.toml</a>
+      </p>
+    </div>
+    <PartPicker catalogue={catalogue} />
+    <div class="block command">
+      <pre tabindex="0" aria-label="newt loadout command"><code data-output="cli">{loadoutCommand(catalogue, loadout)}</code></pre>
+      <button type="button" data-copy="cli">Copy</button>
+      <button type="button" data-copy="link">Copy link</button>
+    </div>
+  </div>
+  <LoadoutOutput catalogue={catalogue} loadout={loadout} />
+  <p class="sr-only" role="status" data-announcement></p>
+  <script is:inline type="application/json" set:html={data} />
+</newt-workshop>
+
+<style is:inline set:html={switches}></style>
+
+<script>
+  import "./workshop";
+</script>
+
+<style>
+  :global(:root:has(.workshop)) {
+    --sl-content-width: 80rem;
+    --blueprint-paper: #0d2a52;
+    --blueprint-ink: #cfe1fa;
+  }
+
+  :global(:root[data-theme="light"]:has(.workshop)) {
+    --blueprint-paper: #fdfbf7;
+    --blueprint-ink: #1f4a86;
+  }
+
+  .workshop {
+    display: block;
+    margin-top: 1.5rem;
+    container-type: inline-size;
+  }
+
+  .workshop :global([data-part]) {
+    display: none;
+  }
+
+  .bench {
+    --plate-width: 100cqw;
+    --plate-height: calc(var(--plate-width) * 44 / 98);
+    --stats-height: 7.95rem;
+    --verdict-height: 5rem;
+    --picture-height: calc(var(--plate-height) + var(--stats-height) + var(--verdict-height));
+    --covered-height: var(--picture-height);
+    display: grid;
+    gap: 1.5rem;
+  }
+
+  .picture {
+    position: sticky;
+    top: var(--sl-nav-height);
+    z-index: 1;
+    height: var(--picture-height);
+    background: var(--sl-color-bg);
+  }
+
+  .verdict {
+    margin: 0;
+    padding-top: 0.4rem;
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    color: var(--sl-color-gray-2);
+  }
+
+  .verdict a {
+    color: var(--sl-color-text-accent);
+  }
+
+  .workshop:global([data-refused]) .verdict {
+    font-weight: 600;
+    color: var(--sl-color-text-accent);
+  }
+
+  .workshop:global([data-refused] :is(.command, .output)),
+  .workshop:global([data-refused]) .verdict a {
+    display: none;
+  }
+
+  .command {
+    display: flex;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+
+  .command pre {
+    flex: 1;
+    min-width: 0;
+  }
+
+  @media (min-width: 50rem) {
+    .bench {
+      --plate-height: calc(var(--plate-width) * 78 / 120);
+      --stats-height: 9.6rem;
+      --verdict-height: 4.25rem;
+    }
+  }
+
+  @media (min-width: 64rem) {
+    .bench {
+      --plate-width: min(calc((100cqw - 2rem) * 0.66), calc((100dvh - 23rem) * 120 / 78));
+      --picture-top: calc(var(--sl-nav-height) + 1rem);
+      --command-height: 3.25rem;
+      --covered-height: 0rem;
+      grid-template-columns: var(--plate-width) minmax(0, 1fr);
+      gap: 2rem;
+      align-items: start;
+    }
+
+    .picture {
+      top: var(--picture-top);
+      grid-area: 1 / 1;
+      margin-bottom: var(--command-height);
+    }
+
+    .command {
+      position: sticky;
+      top: calc(var(--picture-top) + var(--picture-height));
+      grid-area: 1 / 1;
+      height: var(--command-height);
+      margin-top: var(--picture-height);
+    }
+  }
+
+  @media (max-height: 38rem) {
+    .bench {
+      --covered-height: 0rem;
+    }
+
+    .picture,
+    .command {
+      position: static;
+    }
+  }
+
+  @media (scripting: none) {
+    .bench {
+      --stats-height: 0rem;
+      --verdict-height: 0rem;
+    }
+
+    .verdict,
+    .command,
+    .picture :global([data-output]) {
+      display: none;
+    }
+  }
+</style>

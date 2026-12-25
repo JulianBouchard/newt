@@ -1,9 +1,9 @@
 ---
 title: "Write a mod"
-description: Start a mod from the template, fill a slot, test it against newt's contracts, and share it so anyone can build it in with one line.
+description: Start from a template that already works, change what you need, test it, and share it so anyone can add it with one command.
 ---
 
-A mod is a Rust crate that depends on `newt` and exports one function, `newt_mod()`. Everything it implements comes from `newt::mods`: each slot's trait and the types it works with.
+A [mod](../mods/) is a normal Rust crate with one public function, `newt_mod()`. Everything you need to write one is in `newt::mods`.
 
 ## Start from the template
 
@@ -13,13 +13,15 @@ cd newt-mod-hello
 cargo test
 ```
 
-The template is a working mod: it adds a note to the end of every agent's system prompt. Swap its capability for the slot you need. While you work on it, build a newt with it straight from the folder:
+The template already works. It adds a note to the end of every agent's system prompt, and you change it into what you need. To try it, build a newt with it from the same folder:
 
 ```sh
 newt build newt-mod-hello=path:.
 ```
 
-## The shape of a mod
+## What's in a mod
+
+Here's a small mod that adds a note to the system prompt, without the part that writes the note:
 
 ```rust title="src/lib.rs"
 use newt::mods::{Mod, Slots};
@@ -49,15 +51,17 @@ impl Mod for Hello {
 }
 ```
 
-- `NAME` is the mod's table in `server.toml`, `[mods.hello]`: lowercase letters, digits, `-` and `_`.
-- `Config` is read from that table. A mod with no table in `server.toml` reads an empty one, so a setting without a default has to be set. `deny_unknown_fields` turns a typo into a startup error.
-- `install` puts the mod's parts into the slots. It runs inside newt's Tokio runtime before the store opens, so it can spawn tasks. An error stops newt at startup with the mod's name on it, which is the place to check an environment variable or a setting.
+- `NAME` is what the mod is called in `server.toml`, here `[mods.hello]`. Use lowercase letters, digits, `-` and `_`.
+- `Config` is your mod's settings, read from that table. If a setting has no default, people have to set it or newt won't start. Keep `deny_unknown_fields`, so a typo fails loudly.
+- `install` runs once when newt starts, and it's where you plug your code into newt. Check your settings and environment variables here too: if you return an error, newt doesn't start and says which mod it was. You can spawn Tokio tasks from it.
 
-## Fill a slot
+## Pick a slot
+
+A slot is a place where a mod plugs in. Most mods only need one, so jump to yours.
 
 ### Capability
 
-A capability brings tools, text for the system prompt, an opening for the turn and a look at each step's results. newt asks a `CapabilitySource` for one at the start of every turn and drops it after, so it can hold what one turn needs.
+Use this to give the agent tools, add to its system prompt, or tell it something at the start of each turn. newt makes a new one for every turn and drops it when the turn ends, so you can keep that turn's data in it.
 
 ```rust
 impl CapabilitySource for Clocks {
@@ -67,22 +71,22 @@ impl CapabilitySource for Clocks {
 }
 ```
 
-Return `None` to stay out of an agent's turns; `turn.agent` names the agent. A `Capability` implements the parts it needs:
+`turn.agent` is the agent's name. Return `None` if your mod has nothing to do for that agent. Only `tools` and `call` are required, the rest is up to you:
 
-| Method | What it gives the turn |
+| Method | What it does |
 |---|---|
-| `tools` | Its tools, `ephemeral` or `durable`. Sends belong to MCP servers, so no `outward` tools here. |
-| `system` | Text at the end of the system prompt. It's part of the cached prefix, so it must not change between turns of a session. |
-| `opening` | Text that opens the turn, before the context from your app. It may wait, and bounds its own wait. |
-| `call` | Runs one of its own tool calls. |
-| `journals` | Whether its outputs are journaled, so a turn resumed after a crash reuses them. `true` by default. |
-| `after_step` | Sees every result of a model step and may change it. |
+| `tools` | Lists your tools. They can be `ephemeral` or `durable`, but not `outward`. Tools that send something belong in an MCP server. |
+| `system` | Adds text to the end of the system prompt. Keep it the same for the whole session, or you lose the prompt cache. |
+| `opening` | Adds text at the start of the turn, before the context from your app. You can load something here, but set your own timeout, because the turn waits for you. |
+| `call` | Runs one of your tools. |
+| `journals` | Says if newt saves what you returned, so a turn that picks up after a crash uses it again. The default is `true`. |
+| `after_step` | Sees the tool results after each model step, and can change them. |
 
-Its tool names must not clash with any other tool of the turn. The clock mod is a full example: an opening with the date and time, and a `clock_now` tool.
+Your tool names have to be different from every other tool the agent has. For a full example, look at the clock mod in `mods/clock`. It tells the agent the time at the start of each turn and adds a `clock_now` tool.
 
 ### Observer
 
-An observer hears every event of every turn as it happens, and the server's own: an event accepted, a session claimed, a turn committed, a compaction.
+Use this to hear about everything newt does, as it happens. You get each turn's events, and the server's own, like a new event coming in or a turn being saved.
 
 ```rust
 impl EventSink for Counter {
@@ -94,11 +98,11 @@ impl Observer for Counter {
 }
 ```
 
-It runs on the session's task, so it must not block. One with slow work, a network call or a write, queues it and does it on a task of its own.
+The session waits while your code runs, so keep it quick. If you need to do something slow, like a network call, put it in a queue and do it in your own task.
 
 ### History policy
 
-Decides what of a finished turn becomes history, for agents whose agent core sets no `history` of its own.
+Use this to decide what the agent still sees of a turn once it's over. If the agent core sets `history` itself, newt uses that instead.
 
 ```rust
 impl HistoryPolicy for Compact {
@@ -106,11 +110,11 @@ impl HistoryPolicy for Compact {
 }
 ```
 
-A tool call it keeps must keep its result, and the other way round; newt refuses a turn whose history has one without the other, since no provider accepts it back. `Retained` and `KeepAllToolCalls` are newt's own and good to build on.
+Keep a tool call and its result together. Model providers reject one without the other, so newt won't save a turn like that. You don't have to start from zero, you can build on newt's own `Retained` and `KeepAllToolCalls`.
 
 ### Failure policy
 
-Decides whether a turn that failed runs again or its events are dead-lettered, in place of `[runner] give_up_after`.
+Use this to decide if a failed turn runs again, or if newt gives up and sets its events aside as dead letters. It replaces `[runner] give_up_after`.
 
 ```rust
 impl FailurePolicy for Alerting {
@@ -120,11 +124,11 @@ impl FailurePolicy for Alerting {
 }
 ```
 
-A turn whose tool calls already reached the outside world always runs again, so the policy is never asked about one. The dead-letter webhook mod decides as `GiveUpAfter` does and posts each turn it gives up on to a webhook.
+newt doesn't ask you about a turn that already did something outside your system, like sending a message. Those always run again. For a full example, look at `mods/dead-letter-webhook`, which posts every turn it gives up on to a webhook.
 
 ### Store
 
-A store keeps sessions, inboxes, history, the journal and the live feed. Offer one and `[database] mod = "<NAME>"` picks it:
+Use this to keep newt's data in a different database. People turn it on with `[database] mod = "<NAME>"`.
 
 ```rust
 slots.storage(|settings| async move {
@@ -132,13 +136,13 @@ slots.storage(|settings| async move {
 })?;
 ```
 
-A key-value engine is less work: implement `Engine` and newt builds its own store over it, the one redb and sled use.
+Is your database a key-value store? Then there's less to write. You implement `Engine` and newt does the rest, the same way it does for redb and sled.
 
 ```rust
 slots.kv_engine(|| Ok(MyEngine::open("data")?))?;
 ```
 
-Either way, run newt's storage contract against it. It's about 25 scenarios, one test each, that check a store behaves as newt's own do:
+Either way, run newt's storage tests on it. There are about 25, and they check that your store behaves like newt's own:
 
 ```rust title="tests/storage_contract.rs"
 use newt::mods::{KvStore, Store};
@@ -148,11 +152,11 @@ newt::mods::storage_contract!(|caps| {
 });
 ```
 
-It needs `tokio` with `macros` and `rt-multi-thread` among the dev-dependencies. A store on disk uses `storage_contract!(in_temp_dir, |dir: PathBuf, caps| ...)` and `tempfile`, and gets a fresh directory per scenario.
+Add `tokio` with `macros` and `rt-multi-thread` to your dev-dependencies. If your store writes to disk, add `tempfile` too and use `storage_contract!(in_temp_dir, |dir: PathBuf, caps| ...)`, so each test gets its own empty folder.
 
 ### Provider
 
-A provider speaks one wire protocol to a model. It is a `Model`, the trait newt's own protocols implement. Offer one and a route whose `protocol` names the mod uses it:
+Use this to talk to a model newt doesn't support yet. You implement `Model`, the same trait newt's own providers use, and people turn it on by putting your mod's name in a route's `protocol`.
 
 ```rust
 slots.provider(|route: RouteSettings| Ok(MyProvider::new(route.base_url, route.key)))?;
@@ -169,17 +173,17 @@ impl Model for MyProvider {
 }
 ```
 
-`request.model` is the route's `model`. newt holds each call to the route's `max_concurrent` and tries again on a retryable error that came before any streamed event, so the provider only makes the call. A route on a mod's protocol takes no `api_key_header`: the provider sends `route.key` however its protocol does.
+You only have to make the call. newt already limits how many run at once, and retries if a call fails before anything was streamed. `request.model` is the model from the route, and `route.key` is its API key. Send the key however your model wants it, because `api_key_header` doesn't work on these routes.
 
 ### Trace hooks and stop work
 
-- `slots.trace_enricher(...)` adds attributes to every exported span of a session: a customer id, a plan.
-- `slots.trace_redactor(...)` rewrites content before it leaves in a trace.
-- `slots.on_stop(async { ... })` runs after the server stops serving and its turns end, once the runner and observers are gone. Flush what you queued here.
+- `slots.trace_enricher(...)` adds details to a session's traces, like a customer id or their plan.
+- `slots.trace_redactor(...)` removes or changes content before it's sent out in a trace.
+- `slots.on_stop(async { ... })` runs last, after newt has stopped and every turn has ended. Send whatever you still have queued here.
 
 ## Test it
 
-Every slot's trait can be called straight from a unit test. `FailedTurn::new`, `TurnScope { .. }` and `Slots::default()` build what newt would hand your mod:
+You can test a mod with normal unit tests, without running newt. `Slots::default()`, `TurnScope { .. }` and `FailedTurn::new` give you what newt would pass in:
 
 ```rust
 #[test]
@@ -190,14 +194,14 @@ fn a_bad_offset_is_refused_by_name() {
 }
 ```
 
-Then build a newt with it and run it against your own `server.toml`.
+Then build a newt with it and try it with your own `server.toml`.
 
 ## Share it
 
-Push the crate to a git host and tag a release. Anyone can then build it in with one line:
+Push your mod to a public git repository and tag a release. Then anyone can add it with one command:
 
 ```sh
 newt build newt-mod-hello=git:https://github.com/you/newt-mod-hello#v0.1.0
 ```
 
-To list it on [the showcase](../mods-showcase/), open a pull request that adds it to `site/src/data/mods.toml` in newt's repository. A store whose CI runs the storage contract gets the contract badge.
+Want it on [the showcase](../mods-showcase/)? Open a pull request that adds it to `site/src/data/mods.toml`. If it's a store and your CI runs the storage tests, it gets a badge for that.

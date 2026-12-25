@@ -1,0 +1,22 @@
+---
+const LENGTHS = [
+  { from: 50, to: 146, title: "HEAD" },
+  { from: 146, to: 350, title: "TRUNK" },
+  { from: 350, to: 630, title: "TAIL" },
+];
+---
+
+<g aria-hidden="true">
+  <path d="M50 604V690M146 604V674M350 604V672M630 604V694" class="construction" />
+  {
+    LENGTHS.map(({ from, to, title }) => (
+      <>
+        <path d={`M${from} 622H${to}`} class="dimension" />
+        <text x={(from + to) / 2} y="614" class="label">{title}</text>
+      </>
+    ))
+  }
+  <path d="M56 142H330M56 478H330" class="construction" />
+  <path d="M68 142V478" class="dimension" />
+  <text x="60" y="310" class="label" transform="rotate(-90 60 310)">STANCE</text>
+</g>

@@ -1,0 +1,18 @@
+---
+interface Props {
+  stations: { x: number; number: number }[];
+}
+
+const { stations } = Astro.props;
+---
+
+<g class="fine">
+  {
+    stations.map(({ x, number }) => (
+      <>
+        <path d={`M${x} -6V6`} />
+        <text x={x} y="19" class="station">{number}</text>
+      </>
+    ))
+  }
+</g>

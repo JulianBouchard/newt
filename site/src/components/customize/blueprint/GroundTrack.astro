@@ -1,0 +1,29 @@
+---
+const EVENTS = [712, 720, 728, 752, 760, 790, 798, 806, 814, 846, 870, 878, 910, 918, 926, 950, 982, 990, 1014, 1022];
+const PRINTS = [[700, 60], [790, 60], [880, 60], [970, 60]];
+---
+
+<path d="M690 132H1060" stroke-width="1" stroke-dasharray="16 5 3 5" />
+
+<g data-part="footprints-none">
+  <path d="M690 106H1060" stroke-width="1.8" stroke-dasharray="3 9" />
+</g>
+
+<g data-part="footprints-log footprints-otlp footprints-langfuse" class="construction">
+  {PRINTS.map(([x, y]) => <path d={`M${x} ${y}l-14 -5m14 5l-15 5m15 -5l-8 -12m8 12l-9 12m9 -12h12`} stroke-width="1.8" />)}
+</g>
+
+<g data-part="footprints-log">
+  <path d="M690 100H1060V124H690Z" stroke-width="1.8" />
+  <path d={EVENTS.map((x) => `M${x} 105V119`).join("")} stroke-width="3" />
+</g>
+
+<g data-part="footprints-otlp">
+  <path d="M690 122H730V102H790V122H826V92H900V122H948V108H1000V122H1050" stroke-width="2.4" />
+  <path d="M1042 115L1056 122L1042 129" stroke-width="2.4" />
+</g>
+
+<g data-part="footprints-langfuse">
+  <path d="M690 86H1050V95H690ZM726 101H840V110H726ZM846 101H1010V110H846ZM880 116H968V125H880Z" stroke-width="2" />
+  <path d="M708 95V105H726M862 110V120H880" stroke-width="1.4" />
+</g>

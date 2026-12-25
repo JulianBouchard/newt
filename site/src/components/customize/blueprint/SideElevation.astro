@@ -1,0 +1,68 @@
+---
+import { limb, type Point, toe } from "./geometry";
+
+const LEGS: { joints: [Point, Point, Point]; far?: boolean }[] = [
+  { joints: [[196, 704], [232, 712], [226, 732]], far: true },
+  { joints: [[346, 700], [372, 716], [358, 732]], far: true },
+  { joints: [[176, 697], [196, 718], [152, 732]] },
+  { joints: [[326, 697], [282, 716], [306, 732]] },
+];
+const BODY =
+  "M50 700C52 686 74 676 98 675C118 674 132 682 148 682C188 673 226 670 266 672C304 674 326 679 346 681C400 664 470 662 536 672C580 679 612 692 630 702C600 714 540 722 474 720C420 719 384 712 350 709C300 717 196 719 150 708C124 713 76 714 50 700Z";
+const TOES: Point[] = [[186, 26], [172, 33], [156, 25]];
+---
+
+<path d="M30 744H650" stroke-width="1.4" />
+<path d="M44 750l8 -6m6 6l8 -6m6 6l8 -6m476 6l8 -6m6 6l8 -6m6 6l8 -6" stroke-width="1" />
+<path d="M30 698H650" stroke-width="1" stroke-dasharray="16 5 3 5" />
+<path d="M40 672H560M640 690C600 672 560 662 500 658M176 660V754M328 660V754" class="construction" />
+
+{
+  LEGS.filter(({ far }) => far).map(({ joints: [hip, knee, ankle] }) => (
+    <g class="solid" stroke-width="1.4">
+      {TOES.map(([angle, length]) => <path d={toe(ankle, angle, length)} />)}
+      <circle cx={ankle[0]} cy={ankle[1]} r="5" />
+      <path d={limb(ankle, knee, 3, 5)} />
+      <path d={limb(hip, knee, 9, 5)} />
+    </g>
+  ))
+}
+
+<path d={BODY} class="solid" stroke-width="2.4" />
+<path d="M52 702C78 704 104 704 126 698M112 684C200 690 280 696 350 695C430 692 540 694 612 700" stroke-width="1.2" />
+<path d="M146 682Q152 695 148 708M200 673V716M250 671V719M300 674V717" stroke-width="1.2" />
+<circle cx="92" cy="683" r="5.5" stroke-width="1.8" />
+<g class="fine">
+  <path d="M206 678V712M244 676V714M306 680V712" class="rivets" />
+  <path d="M258 698H290V711H258ZM263 702V707M285 702V707M60 688l5 1M70 680Q66 692 72 707" />
+  <path d="M400 670H416V679H400ZM486 668H502V678H486ZM400 716H416V707H400ZM486 720H502V710H486Z" />
+</g>
+<path d="M372 674L380 684C440 676 520 678 584 691L580 682M372 712L380 703C440 711 520 710 584 706L580 712M440 667L446 677M450 667L456 677M530 671L536 681M440 719L446 709M450 720L456 710M530 720L536 709" stroke-width="1.3" />
+
+{
+  LEGS.filter(({ far }) => !far).map(({ joints: [hip, knee, ankle] }) => (
+    <g class="solid" stroke-width="2">
+      {TOES.map(([angle, length]) => <path d={toe(ankle, angle, length)} />)}
+      <circle cx={ankle[0]} cy={ankle[1]} r="5" />
+      <path d={limb(ankle, knee, 3.5, 6)} />
+      <circle cx={hip[0]} cy={hip[1]} r="13" />
+      <path d={limb(hip, knee, 12, 7)} />
+      {[hip, knee].map(([x, y]) => (
+        <circle cx={x} cy={y} r="2.5" stroke-width="1.2" />
+      ))}
+    </g>
+  ))
+}
+
+<g transform="translate(0 -8)">
+  <g data-part="backpack-embedded"><path d="M204 682C206 664 218 658 234 658H276C292 658 302 666 304 684Z" class="solid" stroke-width="2" /></g>
+  <g data-part="backpack-postgres"><path d="M250 679V648M240 648H260M243 642H257" stroke-width="2.4" /></g>
+  <g data-part="backpack-redb"><path d="M204 680C222 668 262 666 312 684Z" class="solid" stroke-width="2" /></g>
+  <g data-part="backpack-sled"><path d="M200 672H308M216 672V680M250 672V679M290 672V681M210 660H232V671H210ZM238 660H260V671H238ZM266 660H288V671H266Z" stroke-width="2" /></g>
+  <g data-part="backpack-memory"><path d="M204 682C206 660 228 656 254 656C282 656 302 662 306 684" stroke-width="2" stroke-dasharray="7 5" /></g>
+
+  <g data-part="tail-drop"><path d="M392 676L384 690L396 704L386 722M402 675L394 690L406 704L396 723" stroke-width="2" /></g>
+  <g data-part="tail-regrow"><path d="M420 676Q442 700 420 723M480 674Q502 700 480 728M540 682Q562 704 540 728" stroke-width="1.4" stroke-dasharray="7 5" /></g>
+  <g data-part="tail-stubborn"><path d="M380 681V720M400 677V722M420 675V724M440 674V726M460 673V728M480 673V728M500 675V728M520 678V728M540 681V727M560 685V726M580 690V723M600 696V719" stroke-width="1.8" /></g>
+  <g data-part="tail-webhook"><path d="M604 698V660M594 660H614M598 670H610" stroke-width="2.2" /></g>
+</g>

@@ -1,6 +1,6 @@
 # Storage
 
-newt keeps each session's inbox, lease, turn journal, history, checkpoints and live feed in one store. Everything that reads or writes them goes through the `Storage` trait in `newt_server::store`; the runner and the HTTP API hold a `Store`, a cloneable handle on any backend. Four backends ship:
+newt keeps each session's inbox, lease, turn journal, history, checkpoints, notes and live feed in one store. Everything that reads or writes them goes through the `Storage` trait in `newt_server::store`; the runner and the HTTP API hold a `Store`, a cloneable handle on any backend. Four backends ship:
 
 | Backend | `[database]` | Build | Processes |
 |---|---|---|---|
@@ -15,11 +15,11 @@ newt keeps each session's inbox, lease, turn journal, history, checkpoints and l
 
 `listen()` subscribes to notifications: new inbox events, live frames and cancel requests. Postgres sends them with `pg_notify`, so every instance sharing the database hears them; the embedded backends keep them in the process.
 
-`tests/storage_contract.rs` is the definition the trait's docs describe: 24 scenarios that go through `Storage` only, run against every backend built in. A new backend is done when they pass.
+`tests/storage_contract.rs` is the definition the trait's docs describe: the scenarios that go through `Storage` only, run against every backend built in. A new backend is done when they pass.
 
 ## The embedded backends
 
-redb and sled share one implementation, `store::kv::KvStore`. It holds newt's semantics, written once, over an `Engine` that only gets, puts, deletes and scans keys in one ordered keyspace inside a transaction that commits all or nothing. A key is a table tag, the session's agent and key (length-prefixed), and the row's own id as an order-preserving number, so a session's rows sit together and a prefix scan reads them in order. Rows are JSON. Two small indexes stand in for Postgres ones: the unconsumed inbox ids per session, and each event id's inbox row.
+redb, sled and the memory store share one implementation, `store::kv::KvStore`. It holds newt's semantics, written once, over an `Engine` that only gets, puts, deletes and scans keys in one ordered keyspace inside a transaction that commits all or nothing. A key is a table tag, the session's agent and key (length-prefixed), and the row's own id as an order-preserving number, so a session's rows sit together and a prefix scan reads them in order. Rows are JSON. Two small indexes stand in for Postgres ones: the unconsumed inbox ids per session, and each event id's inbox row.
 
 - **redb**: a batch is one redb write transaction; reads are snapshots that never wait for a writer.
 - **sled** has no transaction that can scan, so a batch collects its changes in memory over the tree and applies them as one atomic sled batch. Applying takes a lock that reads take too, so a read of several keys never sees half a batch.
@@ -44,7 +44,7 @@ Adding an engine means implementing `Engine` (`read`, `begin`), `Batch` (`commit
 
 Whatever the setting, the writes Postgres always makes with `synchronous_commit` off (journal batches that are not `durable`, live feed frames) do not wait for the disk on any backend.
 
-Except with `glass`, whatever a crash loses, it never makes a durable or outward tool call run twice under a new id. Before such a call runs, newt flushes the store, so the model response that asked for it outlives newt's process: redb and sled flush, and `embedded` Postgres flushes its WAL (a Postgres server of its own already outlives newt). Calls that ask at the same moment share one flush. After a crash newt resumes the turn from that response, so a call that may have run runs again with its own idempotency key, or an outward one is reported as possibly sent. Up to 2.7.1 newt did not flush there, and a crash that took the store down mid-turn asked the model again and ran every write of the step again under new ids, on `full` too. At 1,000 busy sessions on 2 CPUs that flush costs `embedded` about 19% of its turns a second and redb about 4% (three rounds on 2026-12-21, on a busy machine). `glass` skips it along with the journal itself.
+Except with `glass`, whatever a crash of newt loses, it never makes a durable or outward tool call run twice under a new id. Before such a call runs, newt flushes the store, so the model response that asked for it outlives newt's process: redb and sled flush, and `embedded` Postgres flushes its WAL (a Postgres server of its own already outlives newt, but with `relaxed` a crash of its machine can still lose that response). Calls that ask at the same moment share one flush. After a crash newt resumes the turn from that response, so a call that may have run runs again with its own idempotency key, or an outward one is reported as possibly sent. Up to 2.7.1 newt did not flush there, and a crash that took the store down mid-turn asked the model again and ran every write of the step again under new ids, on `full` too. `glass` skips it along with the journal itself.
 
 Only `glass` turns `fsync` off. An OS crash can then corrupt the whole database instead of losing its last commits. `embedded` used to run that way by default (the crate that runs it starts Postgres with `-F`); it now runs with fsync on unless `glass` asks for the risk.
 
@@ -139,7 +139,26 @@ The same workload in a Linux container on the same Mac (OrbStack), 2 GB, store f
 | Peak memory | 546 MiB | 499 MiB | 505 MiB |
 | Peak memory, after the memory fixes below | 483 MiB | 436 MiB | 429 MiB |
 
-**Saturation** (model and tools 1,000 times faster than real, no waits, ten turns per session; not real speed). Turns a second:
+**Saturation** (model and tools 1,000 times faster than real, no waits, 1,000 sessions of ten turns each, 2 CPUs; not real speed), on 2026-12-22, before and after the changes of 2.9.0 (request bodies written from the prompt, jemalloc, statements shared between sessions, less work on the embedded stores' writer thread). The mean of three rounds; a round's turns a second were within 8% of its mean:
+
+| | Turns a second | CPU per turn | Event to turn start p50 | Event to turn end p50 | Peak memory |
+|---|---|---|---|---|---|
+| `embedded`, `full` | 106 → 217 | 14.5 → 7.8 ms | 2,183 → 389 ms | 8.1 → 3.6 s | 1,399 → 1,724 MiB |
+| `embedded`, `relaxed` | 117 → 218 | 14.1 → 8.4 ms | 1,993 → 28 ms | 7.4 → 3.7 s | 1,429 → 1,772 MiB |
+| `embedded`, `glass` | 168 → 245 | 9.8 → 7.5 ms | 3,127 → 25 ms | 5.4 → 3.3 s | 1,296 → 1,529 MiB |
+| redb, `full` | 148 → 266 | 10.1 → 6.1 ms | 101 → 370 ms | 5.1 → 2.9 s | 1,238 → 1,453 MiB |
+| redb, `relaxed` | 157 → 258 | 10.0 → 6.2 ms | 39 → 186 ms | 5.2 → 3.0 s | 1,280 → 1,546 MiB |
+| redb, `glass` | 163 → 287 | 9.3 → 5.7 ms | 20 → 27 ms | 4.8 → 2.8 s | 1,229 → 1,567 MiB |
+| memory, `relaxed` | 161 → 292 | 9.5 → 5.5 ms | 18 → 14 ms | 5.1 → 2.6 s | 1,105 → 1,238 MiB |
+| memory, `glass` | 167 → 297 | 9.1 → 5.3 ms | 17 → 13 ms | 4.9 → 2.6 s | 1,097 → 1,318 MiB |
+
+- The peak is the container's: of `embedded`'s, 0.55 to 1 GiB was the page cache of its files, which Linux gives back under pressure. newt and Postgres themselves grew by 150 to 330 MiB: about twice the turns run a second, and jemalloc keeps freed pages for a while. `_RJEM_MALLOC_CONF=narenas:1` held `embedded` 300 MiB lower in one run, at a third fewer turns a second.
+- redb with a journal starts turns later than before when saturated, though they end sooner. The memory store writes the same journal through the same single writer thread and does not show it, so the time goes into redb's own work for each commit. Reading a turn's work from a snapshot and encoding its journal before the write is queued took a quarter off it.
+- `embedded` with `full` ran as many turns as with `relaxed` here, but took 77 ms instead of 7 to confirm an event at the median. A flush inside this virtual machine is cheaper than on most disks.
+- A pool of 40 connections instead of 10 ran no more turns and took 400 MiB more.
+- A few runs lost sessions because the load driver could not open all 1,000 live feeds at once; it happened with both versions, and none of the turns that ran failed.
+
+The same set before that, on 2026-12-06 and 12-07, in turns a second:
 
 | | 10 sessions, 1 CPU | 100, 1 CPU | 1,000, 1 CPU | 1,000, 1 CPU, after the fixes | 1,000, 2 CPUs, after the fixes |
 |---|---|---|---|---|---|
@@ -154,7 +173,6 @@ The same workload in a Linux container on the same Mac (OrbStack), 2 GB, store f
   - redb's page cache defaults to 1 GiB, so memory grew with the file. It is now 64 MiB, which cost no throughput.
 - After the fixes, newt's own peak on the Mac was 660 MiB on `embedded` and 836 MiB on redb, with 151 threads instead of over 1,000; the container on 1 CPU peaked 300 to 460 MiB lower, and redb `full` went from 31 to 49 turns a second.
 - On 2 CPUs newt used 1.5 to 1.7 of them and the rate doubled; the container still peaked at 1.2 to 1.4 GiB, as more turns are in flight at once.
-- On 2 CPUs `embedded` started turns at p50 2.5 s and p99 4.2 s, against 27 ms at p50 for redb `relaxed`. This is where a saturated run queues, not lost time: 1,000 sessions post again the moment a turn ends, so every turn waits somewhere, and with `embedded` newt waits for a pooled connection while its tasks wait for CPU. On the Mac, Postgres had 0 to 3 queries running at once and no lock waits, and a pool of 32 instead of 10 changed nothing; event to turn end was about the same for both (p50 2.1 s against 1.8 s). At real speed `embedded` starts turns fastest.
 - `kill -9` was not measured in these runs; the counts under Durability stand.
 
 ## Choosing one
@@ -171,7 +189,7 @@ The same workload in a Linux container on the same Mac (OrbStack), 2 GB, store f
 
 **redb**
 - One file inside newt's process: the fastest in steady use and as fast as `embedded` under a burst.
-- With `relaxed`, any crash of newt loses the last half second of commits, accepted events included; with `full` nothing, at about 4 ms per write on a Mac, and at 1,000 busy sessions about 85% of the turns a second of `relaxed`.
+- With `relaxed`, any crash of newt loses the last half second of commits, accepted events included; with `full` nothing, at about 4 ms per write on a Mac, and at 1,000 busy sessions as many turns a second as `relaxed`.
 - Maintained, pure Rust, real write transactions, reads that never wait for a writer.
 - One process only.
 

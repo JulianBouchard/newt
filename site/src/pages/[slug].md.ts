@@ -1,5 +1,6 @@
 import type { APIRoute, GetStaticPaths } from "astro";
 import { type CollectionEntry, getCollection } from "astro:content";
+import { loadoutMarkdown } from "../components/customize/loadout-markdown";
 import { showcaseMarkdown } from "../components/mod-showcase";
 import * as descriptions from "../components/sketch-descriptions";
 
@@ -21,10 +22,11 @@ export const getStaticPaths = (async () => {
   return docs.map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
 }) satisfies GetStaticPaths;
 
-function mdxToMarkdown(body: string, showcases: Record<string, string>) {
+function mdxToMarkdown(body: string, showcases: Record<string, string>, loadout: string) {
   return body
     .replace(/^import .+$/gm, "")
     .replace(/^<ModShowcase builtin=\{(true|false)\} \/>$/gm, (_, builtin: string) => showcases[builtin])
+    .replace(/^<CustomizeNewt \/>$/gm, () => loadout)
     .replace(/^<(\w+) \/>$/gm, (_, name: string) => {
       const description = SKETCHES[name];
       if (!description) throw new Error(`[slug].md: no text version for <${name} />`);
@@ -51,7 +53,8 @@ export const GET: APIRoute<{ entry: CollectionEntry<"docs"> }> = async ({ props:
   const showcases = entry.body?.includes("<ModShowcase")
     ? { true: await showcaseMarkdown(true), false: await showcaseMarkdown(false) }
     : {};
-  const source = entry.filePath?.endsWith(".mdx") ? mdxToMarkdown(entry.body ?? "", showcases) : (entry.body ?? "");
+  const loadout = entry.body?.includes("<CustomizeNewt") ? await loadoutMarkdown() : "";
+  const source = entry.filePath?.endsWith(".mdx") ? mdxToMarkdown(entry.body ?? "", showcases, loadout) : (entry.body ?? "");
   const body = source.replace(/^<p class="newt-release-date"><time[^>]*>(.+)<\/time><\/p>$/gm, "Released $1.");
   const header = [`# ${title}`, entry.data.description && `> ${entry.data.description}`, `Source: ${pageUrl.href}`, entry.data.sourceFile && `Synced from \`${entry.data.sourceFile}\` in the newt repository.`]
     .filter(Boolean)

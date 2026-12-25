@@ -1,0 +1,268 @@
+---
+import type { Catalogue, Part } from "../catalogue";
+import { binaryLabel, designation, type Loadout } from "../loadout";
+import Airframe from "./Airframe.astro";
+import AvionicsBay from "./AvionicsBay.astro";
+import Callout from "./Callout.astro";
+import Dimensions from "./Dimensions.astro";
+import DorsalPod from "./DorsalPod.astro";
+import type { Point } from "./geometry";
+import GroundTrack from "./GroundTrack.astro";
+import Hardpoints from "./Hardpoints.astro";
+import Plating from "./Plating.astro";
+import Powerplant from "./Powerplant.astro";
+import SideElevation from "./SideElevation.astro";
+import Tail from "./Tail.astro";
+import TitleBlock from "./TitleBlock.astro";
+
+interface Props {
+  catalogue: Catalogue;
+  loadout: Loadout;
+}
+
+const { catalogue, loadout } = Astro.props;
+
+const CALLOUTS: Record<string, { at: Point; target: Point }> = {
+  brain: { at: [140, 132], target: [236, 278] },
+  backpack: { at: [424, 132], target: [452, 296] },
+  skin: { at: [150, 492], target: [322, 354] },
+  tail: { at: [930, 132], target: [980, 304] },
+  footprints: { at: [790, 492], target: [860, 432] },
+  model: { at: [700, 132], target: [620, 294] },
+  mods: { at: [530, 492], target: [506, 388] },
+};
+
+const LAYERS = [
+  ["tail", Tail],
+  ["skin", Plating],
+  ["footprints", GroundTrack],
+  ["model", Powerplant],
+  ["backpack", DorsalPod],
+  ["brain", AvionicsBay],
+  ["mods", Hardpoints],
+] as const;
+
+const drawings = Object.values(import.meta.glob<string>("./*.astro", { query: "?raw", import: "default", eager: true }));
+const drawn = new Set(drawings.flatMap((source) => [...source.matchAll(/data-part="([^"]+)"/g)].flatMap(([, keys]) => keys.split(" "))));
+
+const slots = [
+  ...catalogue.slot.map(({ id, title, part }) => ({ id, title, options: options(id, part) })),
+  { id: "mods", title: "Mods", options: [...options("mod", catalogue.mod), { key: "mod-none", title: "None", spec: "2 hardpoints free" }] },
+];
+
+function options(prefix: string, parts: Part[]) {
+  return parts.map(({ id, title, spec }) => {
+    const key = `${prefix}-${id}`;
+    if (!drawn.has(key)) throw new Error(`loadout.toml has the part "${key}", but no drawing in components/customize/blueprint has data-part="${key}"`);
+    return { key, title, spec };
+  });
+}
+---
+
+<div class="sheet">
+  <svg viewBox="0 0 1200 780" role="group" aria-label="Blueprint of the newt with the parts you choose">
+    <defs>
+      <pattern id="blueprint-grid" width="100" height="100" patternUnits="userSpaceOnUse">
+        <path d="M20 0V100M40 0V100M60 0V100M80 0V100M0 20H100M0 40H100M0 60H100M0 80H100" stroke-width="0.6" />
+        <path d="M0 0H100M0 0V100" stroke-width="1.2" />
+      </pattern>
+      <pattern id="blueprint-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <path d="M0 0V6" stroke-width="1.6" />
+      </pattern>
+      <marker id="blueprint-arrow" viewBox="0 0 12 8" refX="12" refY="4" markerWidth="12" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+        <path d="M0 1L12 4L0 7Z" class="inked" />
+      </marker>
+    </defs>
+    <rect width="1200" height="780" fill="url(#blueprint-grid)" class="grid" />
+    <path d="M12 12H1188V768H12ZM22 22H1178V758H22Z" stroke-width="1.4" />
+    <path d="M300 12V22M600 12V22M900 12V22M300 758V768M600 758V768M900 758V768M12 260H22M12 520H22M1178 260H1188M1178 520H1188" stroke-width="1.4" />
+
+    <g transform="translate(0 310)">
+      <path d="M100 0H1140" stroke-width="1.2" stroke-dasharray="26 6 5 6" />
+      <g class="construction">
+        <path d="M104 -69H716M104 69H716M150 -104V104M644 -108V108M1070 -60V60M250 -190V190M480 -90V90M592 -190V190M340 -168L660 -168M340 168L660 168" />
+        <circle cx="236" cy="0" r="68" />
+        <circle cx="482" cy="0" r="69" />
+        <path d="M414 -78C470 -86 548 -78 612 -54M158 40C170 66 200 78 236 76M690 -40C770 -32 850 -28 930 -22" />
+      </g>
+      <Airframe />
+    </g>
+    {
+      LAYERS.map(([id, Module]) => {
+        const index = slots.findIndex((slot) => slot.id === id);
+        const { title, options } = slots[index];
+        return (
+          <a href={`#choose-${id}`} aria-label={`Choose: ${title}`} class="module">
+            <g transform="translate(0 310)">
+              <Module />
+            </g>
+            <Callout number={index + 1} title={title} {...CALLOUTS[id]} options={options} />
+          </a>
+        );
+      })
+    }
+    <Dimensions />
+    <SideElevation />
+    <TitleBlock version={catalogue.version} designation={designation(catalogue, loadout)} binary={binaryLabel(catalogue, loadout)} />
+  </svg>
+</div>
+
+<style is:global>
+  .sheet {
+    --paper: var(--blueprint-paper);
+    --ink: var(--blueprint-ink);
+    overflow: hidden;
+    border-radius: 0.4rem;
+    background: var(--paper);
+  }
+
+  .sheet svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 3;
+    stroke-linejoin: round;
+    color: var(--ink);
+  }
+
+  .sheet .grid {
+    opacity: 0.14;
+  }
+
+  .solid {
+    fill: var(--paper);
+  }
+
+  .bore {
+    stroke: var(--paper);
+  }
+
+  .inked {
+    fill: currentColor;
+    stroke: none;
+  }
+
+  .fine {
+    stroke-width: 1.1;
+  }
+
+  .construction {
+    stroke-width: 1;
+    opacity: 0.45;
+  }
+
+  .hatched {
+    fill: url(#blueprint-hatch);
+  }
+
+  .dimension {
+    stroke-width: 1.2;
+    marker-start: url(#blueprint-arrow);
+    marker-end: url(#blueprint-arrow);
+  }
+
+  .rivets {
+    stroke-width: 3.2;
+    stroke-linecap: round;
+    stroke-dasharray: 0 9;
+  }
+
+  .module {
+    stroke: currentColor;
+    pointer-events: all;
+    transition: color 0.2s ease;
+  }
+
+  .module:is(:hover, :focus-visible) {
+    color: var(--sl-color-accent);
+  }
+
+  .module:focus-visible {
+    outline: 2px solid var(--sl-color-accent);
+  }
+
+  .touch-area {
+    fill: transparent;
+    stroke: none;
+  }
+
+  .sheet text {
+    fill: currentColor;
+    stroke: none;
+    font-family: var(--sl-font-mono);
+    font-size: 20px;
+  }
+
+  .sheet .heading {
+    font-family: var(--newt-font-display);
+    font-size: 25px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+
+  .sheet .label {
+    font-size: 16px;
+    letter-spacing: 0.1em;
+    text-anchor: middle;
+  }
+
+  .sheet .station {
+    font-size: 12px;
+    text-anchor: middle;
+  }
+
+  .sheet .slot {
+    font-size: 17px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+
+  .sheet .field text {
+    font-size: 17px;
+  }
+
+  .sheet .chosen {
+    font-size: 22px;
+    font-weight: 700;
+  }
+
+  .sheet .number {
+    font-weight: 700;
+    text-anchor: middle;
+  }
+
+  .hull {
+    stroke-dasharray: var(--hull-dashes, none);
+  }
+
+  .workshop:has(#skin-glass:checked) {
+    --hull-dashes: 12 7;
+  }
+
+  @media (max-width: 49.99rem) {
+    .sheet {
+      aspect-ratio: 980 / 440;
+    }
+
+    .sheet svg {
+      width: 122.45%;
+      margin: -9.7% 0 0 -9.7%;
+    }
+
+    .sheet .number {
+      font-size: 32px;
+      transform: translateY(3px);
+    }
+
+    .balloon {
+      r: 26px;
+    }
+
+    .note,
+    .fine {
+      display: none;
+    }
+  }
+</style>

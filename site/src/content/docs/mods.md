@@ -1,33 +1,37 @@
 ---
 title: "Mods"
-description: Build newt with mods, Rust crates that add capabilities, stores, model providers, history and failure policies, observers and trace hooks, without forking newt.
+description: Add your own parts to newt without forking it. What a mod can change, how to build one in, and how to configure it.
 ---
 
-newt's core is small: the turn loop, the journal and the runner. Everything around it sits in a slot, and a mod fills one. A mod is a Rust crate compiled into your newt. There's no plugin loader and no FFI, so a mod runs as fast as newt's own parts and adds nothing to a newt that doesn't use it.
+A mod changes how newt itself works, without you having to fork it. You can use one to keep conversations in a different database, talk to a model newt doesn't support yet, or get a ping when a turn fails.
 
-A mod is for what lives inside newt's process: what the model sees each turn, where newt keeps its state, how it talks to a model, what happens to a turn that failed, and who hears about it. What reaches your backend stays an MCP server, your [agent core](../agent-core/) or an [extra server](../extra-servers/), and needs no rebuild.
+A mod is a Rust crate that gets compiled into your newt. It isn't loaded as a plugin while newt runs, so it's as fast as newt's own code.
+
+:::note[Do you need a mod?]
+If you want to give your agent a new tool or more data, you don't. That goes in your [agent core](../agent-core/) or an [extra server](../extra-servers/), and you don't have to rebuild anything.
+:::
 
 ## Build a newt with mods
 
-[Customize your newt](../customize/) writes the build line and the `server.toml` for the parts you choose. By hand, `newt build` makes a newt with the mods you name:
+The easiest way is [Customize your newt](../customize/). You pick what you want, and it gives you the command and the `server.toml`. To do it yourself, run `newt build` with the mods you want:
 
 ```sh
 newt build newt-mod-clock=git:https://github.com/JulianBouchard/newt#v2.9.0
 ```
 
-It writes a small Cargo project in `.newt-build`, builds it with cargo and copies the binary to `./newt`. You need Rust on the machine; the newt it makes runs anywhere the stock one does.
+That gives you your own newt at `./newt`. You need Rust and git to build it, but not to run it.
 
 | Argument | What it does |
 |---|---|
-| `NAME=git:URL#TAG` | A mod from a git repository, at a tag. A commit id works in place of the tag. |
-| `NAME=path:DIR` | A mod on this machine, while you write one. |
-| `--features redb,sled` | newt's own optional stores. A released newt has redb; one you build has the ones you name, with or without mods. |
-| `--out PATH` | Where the binary goes. `./newt` by default. |
-| `--newt SOURCE` | Which newt to build on, in the same forms as a mod. 2.9.0 or later. By default, the release of the `newt` you run. |
+| `NAME=git:URL#TAG` | A mod from a git repository, at a tag or a commit. |
+| `NAME=path:DIR` | A mod in a folder on your machine, for when you're writing one. |
+| `--features redb,sled` | Adds the redb or sled store. The released newt already has redb, but a newt you build only has the ones you list here. |
+| `--out PATH` | Where to put your newt. The default is `./newt`. |
+| `--newt SOURCE` | Which version of newt to build, written the same way as a mod. It has to be 2.9.0 or later. The default is the version you're running. |
 
-Every mod builds against the one newt you build on, whichever release its own `Cargo.toml` names, so a mod made for 2.9.0 builds into 2.9.3 without a new release of the mod. The project starts from newt's own `Cargo.lock`, so everything newt uses is the version newt was released and tested with; only what the mods add on top is resolved fresh. Building again with the same mods takes seconds.
+A mod made for newt 2.9.0 also builds into 2.9.3, so you don't have to wait for the mod to put out a new release. newt's own dependencies stay on the versions it was tested with. The first build takes a while, and building again with the same mods takes seconds.
 
-The `main` it writes is newt with each mod, in the order you named them:
+Curious what it does? `newt build` writes a small Cargo project in `.newt-build` and builds that. Its `main` starts newt and adds your mods in the order you listed them:
 
 ```rust title=".newt-build/main.rs"
 #[global_allocator]
@@ -44,7 +48,7 @@ async fn main() -> anyhow::Result<()> {
 
 ### In Docker
 
-`Dockerfile.mods` in the repository does the same in a container, straight from a release, with no checkout:
+No Rust on your machine? Docker can build it for you, and you don't have to clone the repository either:
 
 ```sh
 docker build -f Dockerfile.mods -t my-newt \
@@ -52,18 +56,20 @@ docker build -f Dockerfile.mods -t my-newt \
   https://github.com/JulianBouchard/newt.git#v2.9.0
 ```
 
-`MODS` takes what `newt build` takes. The image runs like the stock one, with `server.toml` at `/etc/newt/server.toml`.
+`MODS` takes the same arguments as `newt build`. Run the image like the normal newt image, with your `server.toml` at `/etc/newt/server.toml`.
 
 ## Configure a mod
 
-Each mod reads its own table in `server.toml`, named after it:
+A mod gets its settings from its own table in `server.toml`:
 
 ```toml title="server.toml"
 [mods.clock]
 utc_offset = "+01:00"
 ```
 
-[Configuration](../configuration/#modsname) has the rules for these tables. A mod that offers a store or a model provider is picked by name where `server.toml` picks one:
+If you get the mod's name wrong, newt tells you and doesn't start. More in [Configuration](../configuration/#modsname).
+
+A mod that adds a store or a model provider also has to be picked. You do that by name, in the same place you'd pick one of newt's own:
 
 ```toml title="server.toml"
 [database]
@@ -77,20 +83,26 @@ key_env = "LOCAL_KEY"
 max_concurrent = 4
 ```
 
-## Slots
+## What a mod can change
 
-| Slot | What a mod puts there | How many | Built in |
+There are nine places a mod can plug into newt, called slots:
+
+| Slot | What a mod can do there | How many | What newt comes with |
 |---|---|---|---|
-| Capability | Tools, text for the system prompt, an opening for each turn, a look at each step's results | Any number, added up | Pages, skills, `remember`, `memory` |
-| Observer | Every turn event and server event, as they happen | Any number, added up | The event log, OTLP traces |
-| History policy | What of each turn becomes history | One | `retained`, `keep_all_tool_calls` |
-| Failure policy | Whether a failed turn runs again or its events are dead-lettered | One | `give_up_after` |
-| Store | Sessions, inboxes, history, the journal and the live feed | One per mod, picked by `[database] mod` | Postgres, embedded Postgres, redb, sled |
-| Provider | One wire protocol to a model | One per mod, picked by a route's `protocol` | `anthropic-messages`, `openai-responses`, `openai-chat` |
-| Trace enricher | Attributes on every exported span of a session | One | |
-| Trace redactor | Content rewritten before it leaves in a trace | One | |
-| On stop | Work that finishes after the server stops, such as flushing a buffer | Any number | |
+| Capability | Give the agent tools, add to the system prompt, tell it something at the start of each turn, or change tool results before it sees them | As many as you like | Pages, skills, `remember`, `memory`, `search_history` |
+| Observer | Hear about everything that happens, live | As many as you like | The event log, OTLP traces |
+| History policy | Decide what each turn leaves in history | One | `retained`, `keep_all_tool_calls` |
+| Failure policy | Decide if a failed turn runs again or newt gives up on it | One | `give_up_after` |
+| Store | Keep newt's data somewhere else | One per mod, picked with `[database] mod` | Postgres, embedded Postgres, redb, sled, memory |
+| Provider | Talk to a model in a new way | One per mod, picked with a route's `protocol` | `anthropic-messages`, `openai-responses`, `openai-chat` |
+| Trace enricher | Add details to a session's traces, like a customer id | One | |
+| Trace redactor | Remove or change content before it's sent out in a trace | One | |
+| On stop | Finish something after newt stops, like sending what's still queued | As many as you like | |
 
-When two mods set a slot that takes one, newt stops at startup and names both. An agent core that sets `history` itself keeps its choice over a mod's history policy.
+If two mods want a slot that only takes one, newt won't start and tells you which two. If your agent core sets `history` itself, that wins over a mod's history policy.
 
-[The showcase](../mods-showcase/) lists mods to start from, with newt's own parts among them. [Write a mod](../write-a-mod/) shows how to make one.
+## See also
+
+- [Showcase](../mods-showcase/): mods you can use today.
+- [Write a mod](../write-a-mod/): make your own.
+- [Customize your newt](../customize/): pick your parts and get the command.

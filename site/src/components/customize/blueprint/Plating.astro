@@ -1,0 +1,42 @@
+---
+import { frame, halfWidth } from "./geometry";
+
+const RIBS = [320, 350, 380, 410, 440, 470, 500, 530, 560, 590, 620];
+const PANELS = [320, 380, 440, 500, 560, 620];
+const WIDE_SEAM = "M314 -30C360 -38 410 -46 482 -46C540 -45 600 -32 644 -20M314 30C360 38 410 46 482 46C540 45 600 32 644 20";
+const LINER = "M234 -58C250 -59 262 -56 272 -50C288 -42 298 -36 314 -37C332 -38 344 -46 366 -50C402 -58 442 -62 482 -60C530 -58 564 -51 590 -42C612 -35 628 -30 644 -27";
+
+const ribs = RIBS.map((x) => {
+  const width = halfWidth(x) - 7;
+  return `M${x} -5C${x - 4} ${-width * 0.6} ${x + 4} ${-width * 0.9} ${x + 12} ${-width}M${x} 5C${x - 4} ${width * 0.6} ${x + 4} ${width * 0.9} ${x + 12} ${width}`;
+}).join("");
+const bracing = RIBS.slice(1)
+  .map((x) => `M${x - 30} ${-halfWidth(x - 30) + 8}L${x} -5M${x - 30} ${halfWidth(x - 30) - 8}L${x} 5`)
+  .join("");
+---
+
+<g data-part="skin-full">
+  <g id="liner-half"><path d={LINER} stroke-width="2" /></g>
+  <use href="#liner-half" transform="scale(1 -1)" />
+  <path d={PANELS.map((x) => frame(x) + frame(x + 7, 2)).join("")} stroke-width="1.8" />
+  <path d={WIDE_SEAM} stroke-width="1.8" />
+  <path d={PANELS.map((x) => frame(x - 7, 9) + frame(x + 14, 9)).join("")} class="rivets" />
+  <path d="M238 -51H272M238 51H272" class="rivets" />
+</g>
+
+<g data-part="skin-relaxed">
+  <path d={PANELS.map((x) => frame(x)).join("")} stroke-width="1.5" />
+  <path d={WIDE_SEAM} stroke-width="1.2" />
+  <g class="fine">
+    <path d={[frame(434, 4), frame(446, 4), frame(554, 4), frame(566, 4)].join("")} class="rivets" />
+    <path d="M328 -29H358Q362 -29 362 -25V-15Q362 -11 358 -11H328Q324 -11 324 -15V-25Q324 -29 328 -29ZM330 -24V-16M356 -24V-16" />
+    <path d="M452 51H486L483 61H455ZM510 -61H540L537 -51H513Z" />
+  </g>
+</g>
+
+<g data-part="skin-glass">
+  <path d={ribs} stroke-width="1.8" />
+  <path d={bracing} stroke-width="0.9" />
+  <path d="M296 -5H644M296 5H644" stroke-width="1.8" />
+  <path d={RIBS.map((x) => `M${x} -5V5`).join("")} stroke-width="3" />
+</g>

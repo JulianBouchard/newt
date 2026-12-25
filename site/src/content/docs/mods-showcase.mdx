@@ -2,12 +2,12 @@
 title: "Mods showcase"
 sidebar:
   label: "Showcase"
-description: Mods to build into newt, each with the line that builds it in, and newt's own parts in the slots a mod fills.
+description: Mods you can add to newt, with the command and the settings for each, plus the parts newt already comes with.
 ---
 
 import ModShowcase from "../../components/ModShowcase.astro";
 
-Each mod comes with the line that builds it in, and the `server.toml` lines that turn it on. Build several at once by naming each after `newt build`. [Write a mod](../write-a-mod/#share-it) shows how to add yours.
+Each mod has the command that builds it in and the settings to put in `server.toml`. Want more than one? List them all after `newt build`. To get your own mod on this page, see [Write a mod](../write-a-mod/#share-it).
 
 ## Mods
 
@@ -15,6 +15,6 @@ Each mod comes with the line that builds it in, and the `server.toml` lines that
 
 ## Built into newt
 
-newt's own parts fill the same slots a mod does, so a mod can replace any of them. These need no build.
+These come with newt. They're built the same way as mods and fill the same slots, so you can read them as examples.
 
 <ModShowcase builtin={true} />

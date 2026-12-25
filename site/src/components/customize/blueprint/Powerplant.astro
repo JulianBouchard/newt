@@ -1,0 +1,21 @@
+---
+const blades = Array.from({ length: 12 }, (_, index) => `rotate(${index * 30} 606 0)`);
+---
+
+<g data-part="model-anthropic">
+  <circle cx="606" cy="0" r="27" class="solid" stroke-width="2.4" />
+  {blades.map((transform) => <path d="M606 -8C612 -14 612 -20 608 -25" stroke-width="1.6" transform={transform} />)}
+  <circle cx="606" cy="0" r="7" class="inked" />
+</g>
+
+<g data-part="model-openai">
+  <path d="M584 -28H630L638 -22V-8L630 -2H584ZM584 28H630L638 22V8L630 2H584Z" class="solid" stroke-width="2.4" />
+  <path d="M594 -28V-2M604 -28V-2M594 28V2M604 28V2M630 -28V-2M630 28V2M604 -15H630M604 15H630" stroke-width="1.6" />
+</g>
+
+<g data-part="model-local">
+  <path d="M580 -26H632V26H580Z" class="solid" stroke-width="2.4" />
+  <path d="M588 -18H624V18H588Z" stroke-width="1.4" />
+  <path d="M597 -18V18M606 -18V18M615 -18V18M588 -9H624M588 0H624M588 9H624" stroke-width="1.4" />
+  <path d="M580 -14H572M580 0H572M580 14H572M632 -14H640M632 0H640M632 14H640" stroke-width="2.4" />
+</g>
