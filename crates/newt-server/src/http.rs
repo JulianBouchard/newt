@@ -54,6 +54,8 @@ pub struct AppState {
     pub live_meta: Arc<HashSet<String>>,
     /// Agents that stream text and tool input on the live feed, which `/chat` needs.
     pub live_stream: Arc<HashSet<String>>,
+    /// Agents on a dry run, which `GET /v1/agents/{agent}` tells.
+    pub dry_run: Arc<HashSet<String>>,
     /// The runner's load, reported by `/healthz`.
     pub metrics: Arc<Metrics>,
 }
@@ -81,6 +83,7 @@ pub fn router(state: AppState) -> axum::Router {
             "/v1/agents/{agent}/sessions/{key}/cancel",
             post(cancel_turn),
         )
+        .route("/v1/agents/{agent}", get(agent))
         .route(
             "/v1/agents/{agent}/sessions/{key}/timers",
             get(timers::list).post(timers::set),
@@ -115,6 +118,16 @@ fn authorize(
     key: &str,
     headers: &HeaderMap,
 ) -> Result<(), ApiError> {
+    authorize_agent(state, agent, headers)?;
+    if key.is_empty() || key.len() > MAX_NAME_BYTES || key.contains(['/', '\0']) {
+        return Err(ApiError::Invalid(
+            "session key must be 1 to 200 bytes and contain no slash or NUL",
+        ));
+    }
+    Ok(())
+}
+
+fn authorize_agent(state: &AppState, agent: &str, headers: &HeaderMap) -> Result<(), ApiError> {
     let presented = headers
         .get("authorization")
         .and_then(|value| value.to_str().ok())
@@ -127,12 +140,16 @@ fn authorize(
     if !allowed {
         return Err(ApiError::Unauthorized);
     }
-    if key.is_empty() || key.len() > MAX_NAME_BYTES || key.contains(['/', '\0']) {
-        return Err(ApiError::Invalid(
-            "session key must be 1 to 200 bytes and contain no slash or NUL",
-        ));
-    }
     Ok(())
+}
+
+async fn agent(
+    State(state): State<AppState>,
+    Path(agent): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    authorize_agent(&state, &agent, &headers)?;
+    Ok(Json(json!({ "agent": agent, "dry_run": state.dry_run.contains(&agent) })).into_response())
 }
 
 async fn healthz(State(state): State<AppState>) -> Response {

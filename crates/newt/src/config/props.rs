@@ -32,6 +32,9 @@ max_pending_events = 100
 memory = "remember"
 timers = false
 
+[agents.demo.dry_run]
+add_task = "Added."
+
 [tracing]
 endpoint = "https://example.test/traces"
 profile = "generic"
@@ -72,6 +75,7 @@ const KEYS: &[(&[&str], &str)] = &[
     (&["agents", "demo"], "max_pending_events"),
     (&["agents", "demo"], "memory"),
     (&["agents", "demo"], "timers"),
+    (&["agents", "demo"], "dry_run"),
     (&["tracing"], "endpoint"),
     (&["tracing"], "profile"),
     (&["tracing"], "headers_env"),

@@ -119,6 +119,7 @@ async fn start(pool: PgPool, streaming: bool) -> (String, impl Sized) {
         observers: newt_server::observe::events::Observers::default(),
         live_meta: Arc::default(),
         live_stream: Arc::new(agents),
+        dry_run: Arc::default(),
         metrics: Arc::default(),
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

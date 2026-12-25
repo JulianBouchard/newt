@@ -215,7 +215,7 @@ async fn run_one_turn<B: Backend, M: Model>(
     let result = run_turn(
         &TurnDeps {
             model: &inner.model,
-            host: &prepared.host,
+            host: &inner.host(lease, &prepared),
             steering: &steering,
             journal: &journal,
             history: kept,

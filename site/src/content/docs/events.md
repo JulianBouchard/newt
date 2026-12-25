@@ -14,7 +14,7 @@ Your app talks to newt over a small HTTP API. The agent and the session key go i
 | `GET /v1/agents/{agent}/sessions/{key}` | Session status |
 | `GET /v1/agents/{agent}/sessions/{key}/live` | Live feed |
 | `GET /v1/agents/{agent}/sessions/{key}/history` | What history kept |
-| `POST /v1/agents/{agent}/sessions/{key}/fork` | Copy the session (see [Re-run a real conversation](../replay/)) |
+| `POST /v1/agents/{agent}/sessions/{key}/fork` | Copy the session (see [Try a change on real conversations](../replay/)) |
 | `DELETE /v1/agents/{agent}/sessions/{key}` | Delete the session |
 | `GET /healthz` | 200 when Postgres answers, no auth |
 
@@ -75,4 +75,4 @@ The person's replies don't come through the feed. They go out through your own t
 ## See also
 
 - [Protocol, section 5](../protocol/#5-event-api-called-by-your-application): every field and status code.
-- [Re-run a real conversation](../replay/).
+- [Try a change on real conversations](../replay/).

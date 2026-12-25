@@ -126,6 +126,23 @@ An agent is the name in the event API path (`/v1/agents/{name}/...`).
 | `max_pending_events` | integer, at least 1 | `100` | Unconsumed events one session of this agent may hold. `POST .../events` past it answers 429 with `Retry-After` (protocol 5.1) until a turn consumes some; a repeat of an event already held is still answered as a duplicate. |
 | `memory` | `"none"`, `"remember"`, `"notes"` or `"notes+"` | `"remember"` | What the agent keeps beyond its conversation. `remember`: the built-in `remember` tool saves one fact into history, and checkpoints sum it up with the rest. `notes`: the `memory` tool edits notes on the person instead, a profile of at most 1,375 characters and notes of at most 2,200, kept outside history. Every checkpoint carries them word for word, so compaction never rewrites them, and an edit past a limit is refused. Notes belong to one session, so one person's never reach another's. `notes+`: `notes`, plus a `search_history` tool that finds messages anywhere in the conversation since its last reset, compacted parts included, and a review: every ten turns, after the tenth is committed, the model goes over the conversation in its prompt again and brings the notes up to date. A review has the turn's prompt, so the provider's cache holds, and costs at most six model calls. Nothing it says is sent or becomes history, and neither the agent's servers' tools nor a mod's run in it. The event log and traces show it as a turn with no events. Events that arrive meanwhile wait for it. `none`: no memory tool. |
 | `timers` | bool | `false` | Give the agent `set_timer` and `cancel_timer`, to wake its own session later, and open each of its turns with the time and the timers it has set (protocol 5.11). Your app can set timers whether or not this is on. |
+| `dry_run` | table of strings | none | Set, even empty (`[agents.<name>.dry_run]`), the agent acts for show: its `ephemeral` tools run, and its `durable` and `outward` tools are never called and answer `Done.` For trying a prompt or model on real conversations with `newt eval` or `newt-replay`. Below. |
+
+### `[agents.<name>.dry_run]`
+
+```toml
+[agents.assistant-canary.dry_run]
+create_invoice = "Created invoice 41 for $120."
+```
+
+Each key is a tool and its value what every call of it answers, with the tool never called, whatever its retention. Give an answer to a tool whose result the agent goes on to use, and to an `ephemeral` tool that is slow, costs money or has an effect after all.
+
+An agent on a dry run also:
+
+- is not told how its turns end: newt sends no `newt/turn_end`.
+- has the real session's name when its session is a copy. In a session called `ana~2`, `newt/turn` and `newt/session` say `ana`, so the agent core gives it what it would give `ana`. Everything from the first `~` on is dropped.
+
+Newt's own tools (`remember`, `memory`, `set_timer`) work as always, on the copy. The tools of a mod run for real.
 
 ## `[tracing]`
 

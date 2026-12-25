@@ -101,6 +101,7 @@ async fn load_against_newt_completes_every_turn_without_a_real_model(pool: PgPoo
         observers: newt_server::observe::events::Observers::default(),
         live_meta: Arc::default(),
         live_stream: Arc::default(),
+        dry_run: Arc::default(),
         metrics: Arc::default(),
     }))
     .await;

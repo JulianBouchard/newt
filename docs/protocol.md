@@ -465,6 +465,7 @@ Authentication is the same bearer token. Agent and session key are in the path.
 | `DELETE /v1/agents/{agent}/sessions/{key}/timers/{id}` | Delete a timer (5.11). |
 | `POST /v1/agents/{agent}/sessions/{key}/fork` | A new session that starts with this one's history. |
 | `DELETE /v1/agents/{agent}/sessions/{key}` | Delete the session and everything stored for it. |
+| `GET /v1/agents/{agent}` | `{ "agent": "assistant", "dry_run": false }`: whether the agent is on a dry run (`docs/config.md`). |
 | `GET /healthz` | Load and readiness (5.8). No auth. |
 | `GET /metrics` | Counters and gauges in Prometheus text format (5.10). No auth. |
 
@@ -576,7 +577,7 @@ Newt creates the session with a copy of the history and checkpoints up to the cu
 
 404 if the source session does not exist, 400 for an unknown `through_turn`, 409 if `into` already exists.
 
-`newt-replay` builds on these two. `newt-replay assistant/ana assistant-canary/ana-replay` sends each turn's events from `assistant/ana` to the new session again, one turn at a time, waits for the turn to finish, and prints what the turn did then and what it did now. `--from-turn N` forks the first N turns in instead of replaying them, and `--turns N` stops after N. Point it at a server with `--url`, and name the variable holding the token with `--token-env` (default `NEWT_TOKEN`). A replay runs the target agent's tools for real, so give the target agent an MCP server that is safe to call: a staging app, or `newt-loadtest mock-app`. Give it the `newt-loadtest fake-model` route to replay for free, or a real model to compare prompts or models.
+`newt eval` and `newt-replay` build on these two. `newt-replay assistant/ana assistant-canary/ana-replay` sends each turn's events from `assistant/ana` to the new session again, one turn at a time, waits for the turn to finish, and prints what the turn did then and what it did now. `--from-turn N` forks the first N turns in instead of replaying them, and `--turns N` stops after N. Point it at a server with `--url`, and name the variable holding the token with `--token-env` (default `NEWT_TOKEN`). A replay runs the target agent's tools for real, so give the target agent an MCP server that is safe to call: a staging app, or `newt-loadtest mock-app`. Give it the `newt-loadtest fake-model` route to replay for free, or a real model to compare prompts or models.
 
 ### 5.6 `DELETE .../sessions/{key}`
 

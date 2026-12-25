@@ -74,6 +74,7 @@ async fn start(pool: &PgPool, lease_ttl: Duration, notifications: Notifications)
         observers: newt_server::observe::events::Observers::default(),
         live_meta: Arc::default(),
         live_stream: Arc::default(),
+        dry_run: Arc::default(),
         metrics: runner.metrics(),
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

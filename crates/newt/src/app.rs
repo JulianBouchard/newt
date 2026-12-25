@@ -21,6 +21,7 @@ use newt_server::live;
 use newt_server::observe::events::{ServerEventKind, TurnEvents};
 use newt_server::observe::jsonl::JsonlSink;
 use newt_server::runner::capabilities::MemoryLevel;
+use newt_server::runner::dry_run::DryRun;
 use newt_server::runner::failures::GiveUpAfter;
 use newt_server::runner::{Runner, RunnerConfig};
 use newt_server::store::database;
@@ -169,6 +170,7 @@ impl Newt {
             .live_stream(access.live_stream.clone())
             .live_meta(access.live_meta.clone())
             .timers(access.timers)
+            .dry_run(access.dry_run.clone())
             .memory(access.memory);
         if let Some(policy) = failures {
             runner = runner.failures(policy.part);
@@ -199,6 +201,7 @@ impl Newt {
             observers: runner.observers(),
             live_meta: Arc::new(access.live_meta),
             live_stream: Arc::new(access.live_stream),
+            dry_run: Arc::new(access.dry_run.into_keys().collect()),
             metrics: runner.metrics(),
         };
 
@@ -339,6 +342,7 @@ struct AgentAccess {
     max_pending: HashMap<String, usize>,
     memory: HashMap<String, MemoryLevel>,
     timers: HashSet<String>,
+    dry_run: HashMap<String, DryRun>,
 }
 
 fn agent_access(config: &ServerConfig) -> anyhow::Result<AgentAccess> {
@@ -350,6 +354,7 @@ fn agent_access(config: &ServerConfig) -> anyhow::Result<AgentAccess> {
         max_pending: HashMap::new(),
         memory: HashMap::new(),
         timers: HashSet::new(),
+        dry_run: HashMap::new(),
     };
     for (name, agent) in &config.agents {
         let token = std::env::var(&agent.token_env)
@@ -375,6 +380,9 @@ fn agent_access(config: &ServerConfig) -> anyhow::Result<AgentAccess> {
             .insert(name.clone(), agent.max_pending_events);
         if agent.timers {
             access.timers.insert(name.clone());
+        }
+        if let Some(answers) = agent.dry_run.clone() {
+            access.dry_run.insert(name.clone(), DryRun { answers });
         }
         access.memory.insert(name.clone(), agent.memory);
         access.tokens.insert(name.clone(), token);

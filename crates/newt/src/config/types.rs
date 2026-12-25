@@ -1,6 +1,7 @@
 use newt_server::runner::cache_keys::Buckets;
 use newt_server::runner::capabilities::MemoryLevel;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
@@ -194,6 +195,10 @@ pub struct Agent {
     /// Give the agent tools to wake its own session later.
     #[serde(default)]
     pub timers: bool,
+    /// Set, even empty, its `durable` and `outward` tools are answered and
+    /// never called. The table holds the answers, by tool.
+    #[serde(default)]
+    pub dry_run: Option<BTreeMap<String, String>>,
 }
 
 pub(super) const fn default_max_pending_events() -> usize {
