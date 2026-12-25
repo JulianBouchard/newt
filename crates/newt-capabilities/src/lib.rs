@@ -8,6 +8,7 @@
 pub mod history_search;
 pub mod memory;
 pub mod notes;
+pub mod repeat;
 pub mod skills;
 pub mod timers;
 pub mod workspace;

@@ -301,7 +301,8 @@ pub trait Storage: std::fmt::Debug + Send + Sync + 'static {
     /// each, so a session that cannot take its timers holds up no other.
     fn due_timers(&self, limit: i64) -> Owned<Vec<DueTimer>>;
 
-    /// Accepts a due timer's event and deletes the timer, both or neither.
+    /// Accepts a due timer's event and deletes the timer, or keeps what
+    /// [`Timer::after`] makes of it, both or neither.
     /// `None` when the timer was deleted or set to something else since it
     /// was listed.
     fn fire_timer(&self, due: DueTimer, detail: LiveDetail)

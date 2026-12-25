@@ -274,7 +274,17 @@ async fn an_application_sets_lists_and_deletes_timers(pool: PgPool) {
     assert_eq!(timers.as_array().unwrap().len(), 1, "{timers}");
     assert_eq!(timers[0]["text"], "Check in, gently");
 
+    let digest = json!({ "id": "digest", "text": "Send the digest", "repeat": { "cron": "0 9 * * 1-5", "timezone": "Europe/Lisbon" } });
+    let (status, set) = post(digest.clone()).await;
+    assert_eq!((status, &set["repeat"]), (200, &digest["repeat"]));
+    assert!(set["due_at"].is_string(), "{set}");
+    assert_eq!(post(digest).await.1, set);
+
     for wrong in [
+        json!({ "id": "x", "text": "hi", "repeat": { "cron": "0 9 * *" } }),
+        json!({ "id": "x", "text": "hi", "repeat": { "cron": "0 9 * * *", "until": LONG_AGO } }),
+        json!({ "id": "x", "text": "hi", "repeat": { "cron": "0 9 * * *", "seconds": 5 } }),
+        json!({ "id": "x", "text": "hi", "due_at": "2199-01-04T09:00:00Z", "repeat": { "cron": "0 9 * * *" } }),
         json!({ "id": "x", "text": "no time" }),
         json!({ "id": "x", "due_at": "tomorrow", "text": "hi" }),
         json!({ "id": "x", "due_at": "2199-01-04T09:00:00Z", "text": " " }),

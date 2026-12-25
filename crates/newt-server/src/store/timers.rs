@@ -2,6 +2,7 @@
 //! due becomes an ordinary event, so what follows (one turn at a time,
 //! retries, dead letters) is what follows any event.
 
+use newt_capabilities::repeat::Repeat;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use time::OffsetDateTime;
@@ -11,14 +12,16 @@ use super::{InboundEvent, InboundKind, Policy, Priority, StoreError};
 /// How many timers a session may hold.
 pub const MAX_TIMERS: usize = 100;
 
-/// An event to accept at `due_at`. A session holds one timer per id: setting
-/// it again replaces it.
+/// An event to accept at `due_at`, and again whenever `repeat` says. A
+/// session holds one timer per id: setting it again replaces it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Timer {
     pub id: String,
     #[serde(with = "time::serde::rfc3339")]
     pub due_at: OffsetDateTime,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<Repeat>,
     #[serde(default)]
     pub kind: InboundKind,
     #[serde(default)]
@@ -66,6 +69,36 @@ impl Timer {
         let hash = event.content_hash();
         event.id = format!("timer/{}/{}/{}", self.id, self.due_ms(), &hash[..8]);
         event
+    }
+
+    /// The timer to keep once this one went off at `now`: the same one, due
+    /// at its next time. Times missed while newt was down are not made up
+    /// for.
+    #[must_use]
+    pub fn after(&self, now: OffsetDateTime) -> Option<Self> {
+        let next = self.repeat.as_ref()?.next(now).unwrap_or_else(|error| {
+            tracing::error!(
+                timer = self.id,
+                error,
+                "a stored timer cannot repeat; it ends"
+            );
+            None
+        })?;
+        Some(Self {
+            due_at: next,
+            ..self.clone()
+        })
+    }
+
+    /// This timer in place of `held`. One that repeats as before and is due
+    /// stays due, so an application that sets its timers as it starts loses
+    /// none.
+    #[must_use]
+    pub fn replacing(mut self, held: &Self) -> Self {
+        if self.repeat.is_some() && self.repeat == held.repeat {
+            self.due_at = self.due_at.min(held.due_at);
+        }
+        self
     }
 
     /// When it is due, in milliseconds since the Unix epoch: what stores

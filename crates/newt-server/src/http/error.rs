@@ -22,6 +22,7 @@ pub(super) enum ApiError {
     NoTimer,
     TurnNotRunning,
     Invalid(&'static str),
+    InvalidRepeat(String),
     Conflict {
         code: &'static str,
         message: &'static str,
@@ -70,6 +71,9 @@ impl IntoResponse for ApiError {
             ),
             Self::Invalid(message) => {
                 error_response(StatusCode::BAD_REQUEST, "invalid_request", message)
+            }
+            Self::InvalidRepeat(message) => {
+                error_response(StatusCode::BAD_REQUEST, "invalid_request", &message)
             }
             Self::Conflict { code, message } => error_response(StatusCode::CONFLICT, code, message),
             Self::InboxFull => error_response(

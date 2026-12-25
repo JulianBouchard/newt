@@ -197,6 +197,7 @@ async fn work_that_reaches_a_spent_session_another_way_waits() {
     let timer = Timer {
         images: Vec::new(),
         id: "later".to_owned(),
+        repeat: None,
         due_at: OffsetDateTime::UNIX_EPOCH,
         kind: InboundKind::default(),
         policy: Policy::default(),

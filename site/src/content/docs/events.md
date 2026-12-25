@@ -66,11 +66,21 @@ curl localhost:7878/v1/agents/assistant/sessions/ana/timers \
 
 When it's time, newt puts the event in Ana's session, and the agent answers it with the whole conversation in front of it. It goes off once, even if newt crashes halfway or you run several of them. If newt was down at nine, it goes off when newt is back.
 
+For something that repeats, say how with `repeat` in place of `due_at`:
+
+```sh
+curl localhost:7878/v1/agents/assistant/sessions/ana/timers \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{ "id": "digest", "repeat": { "cron": "0 9 * * 1-5", "timezone": "Europe/Lisbon" }, "text": "Send Ana her morning digest." }'
+```
+
+That's nine in the morning in Lisbon, Monday to Friday, summer and winter. `from` and `until` say when it starts and ends. Cron can't say "every two weeks", so there's also `every_minutes`, counted from `from`. If newt was down for three mornings, Ana gets one digest when it's back, not three.
+
 Post the same `id` again to change it. `GET .../timers` lists what's set and `DELETE .../timers/check-in` cancels it.
 
 The agent can do this itself. Set `timers = true` for it in `server.toml` and it gets a `set_timer` and a `cancel_timer` tool, so when it says "I'll check back on Thursday", it does. It writes itself a note, and gets the note back when the timer goes off. It also gets told what time it is at the start of each turn, since models don't know.
 
-Timers don't repeat. For something weekly, set the next one when this one goes off.
+Ask it for something every Monday and it can set a timer that repeats, and cancel it when you've had enough. Each time costs a turn, so [set a daily budget](#cap-what-a-conversation-can-cost) if you're worried about that.
 
 [Protocol 5.11](../protocol/#511-timers) has the details.
 

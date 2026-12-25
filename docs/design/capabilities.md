@@ -116,8 +116,7 @@ each turn from what it prepared and passes them in.
 | SQLite | A second implementation of the server's store traits |
 | No workspace | The server leaves `Pages` out |
 | Subagents | A capability whose tool posts an event to a child session (rule 1) |
-| Timers (built) | A `session_timers` table; the sweep posts each due timer's event (server) |
-| Repeating schedules | A recurrence on a timer, or the agent sets the next one when one goes off |
+| Timers, once or repeating (built) | A `session_timers` table; the sweep posts each due timer's event and moves one that repeats to its next time (server) |
 | Serverless | A drive mode (rule 5) |
 
 None of these needs a new engine concept.

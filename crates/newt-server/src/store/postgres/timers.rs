@@ -1,5 +1,6 @@
 use sqlx::types::Json;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
+use time::OffsetDateTime;
 
 use super::PgStore;
 use crate::sessions::Owned;
@@ -20,6 +21,44 @@ async fn lock_session(
     Ok(())
 }
 
+/// The session's timers, soonest first.
+async fn held(
+    executor: impl PgExecutor<'_>,
+    agent: &str,
+    key: &str,
+) -> Result<Vec<Timer>, StoreError> {
+    let timers: Vec<Json<Timer>> = sqlx::query_scalar(
+        "select timer from session_timers where agent = $1 and key = $2 order by due_at, id",
+    )
+    .bind(agent)
+    .bind(key)
+    .fetch_all(executor)
+    .await?;
+    Ok(timers.into_iter().map(|Json(timer)| timer).collect())
+}
+
+async fn put(
+    connection: &mut PgConnection,
+    agent: &str,
+    key: &str,
+    timer: &Timer,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "insert into session_timers (agent, key, id, due_at, timer) \
+         values ($1, $2, $3, to_timestamp($4::double precision / 1000), $5) \
+         on conflict (agent, key, id) do update \
+           set due_at = excluded.due_at, timer = excluded.timer",
+    )
+    .bind(agent)
+    .bind(key)
+    .bind(&timer.id)
+    .bind(timer.due_ms())
+    .bind(Json(timer))
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
 pub(super) fn set_timer(
     pool: PgPool,
     agent: String,
@@ -35,42 +74,20 @@ pub(super) fn set_timer(
             .execute(&mut *tx)
             .await
             .map_err(StoreError::from)?;
-        let set = sqlx::query(
-            "insert into session_timers (agent, key, id, due_at, timer) \
-             select $1, $2, $3, to_timestamp($4::double precision / 1000), $5 \
-             where (select count(*) from session_timers \
-                    where agent = $1 and key = $2 and id <> $3) < $6 \
-             on conflict (agent, key, id) do update \
-               set due_at = excluded.due_at, timer = excluded.timer",
-        )
-        .bind(&agent)
-        .bind(&key)
-        .bind(&timer.id)
-        .bind(timer.due_ms())
-        .bind(Json(&timer))
-        .bind(i64::try_from(MAX_TIMERS).unwrap_or(i64::MAX))
-        .execute(&mut *tx)
-        .await
-        .map_err(StoreError::from)?;
-        if set.rows_affected() == 0 {
-            return Err(SetTimerError::Full);
-        }
+        let held = held(&mut *tx, &agent, &key).await?;
+        let timer = match held.iter().find(|held| held.id == timer.id) {
+            Some(replaced) => timer.replacing(replaced),
+            None if held.len() >= MAX_TIMERS => return Err(SetTimerError::Full),
+            None => timer,
+        };
+        put(&mut tx, &agent, &key, &timer).await?;
         tx.commit().await.map_err(StoreError::from)?;
         Ok(())
     })
 }
 
 pub(super) fn timers(pool: PgPool, agent: String, key: String) -> Owned<Vec<Timer>> {
-    Box::pin(async move {
-        let timers: Vec<Json<Timer>> = sqlx::query_scalar(
-            "select timer from session_timers where agent = $1 and key = $2 order by due_at, id",
-        )
-        .bind(&agent)
-        .bind(&key)
-        .fetch_all(&pool)
-        .await?;
-        Ok(timers.into_iter().map(|Json(timer)| timer).collect())
-    })
+    Box::pin(async move { held(&pool, &agent, &key).await })
 }
 
 pub(super) fn delete_timer(pool: PgPool, agent: String, key: String, id: String) -> Owned<bool> {
@@ -128,6 +145,9 @@ impl PgStore {
         .await?;
         if deleted.rows_affected() == 0 {
             return Ok(None);
+        }
+        if let Some(next) = due.timer.after(OffsetDateTime::now_utc()) {
+            put(&mut tx, &due.agent, &due.key, &next).await?;
         }
         let event = due.timer.event();
         let accepted = self

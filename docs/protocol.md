@@ -703,10 +703,11 @@ Prometheus text format (`text/plain; version=0.0.4`). No auth, like `/healthz`: 
 
 ### 5.11 Timers
 
-A timer is an event that arrives later. Set one with `POST .../timers`: an event's fields (5.1) plus `due_at`.
+A timer is an event that arrives later. Set one with `POST .../timers`: an event's fields (5.1) plus `due_at`, or plus `repeat` for one that goes off again and again.
 
 ```json
 { "id": "check-in", "due_at": "2027-01-04T09:00:00+01:00", "text": "Ask how the first week went.", "kind": "signal", "priority": "background" }
+{ "id": "digest", "repeat": { "cron": "0 9 * * 1-5", "timezone": "Europe/Lisbon" }, "text": "Send the morning digest.", "kind": "signal" }
 ```
 
 | Request | Answer |
@@ -717,13 +718,29 @@ A timer is an event that arrives later. Set one with `POST .../timers`: an event
 
 `due_at` is RFC 3339 with an offset. `id` is 1 to 200 bytes without a `/`. A session holds at most 100 timers; one more is refused with 409 `too_many_timers`.
 
-Once a timer is due, newt accepts its event into the session's inbox and deletes the timer. From there it is like any event: it waits for a running turn (or joins it, with `steer`), and failed turns are retried and end as dead letters. Timers go off within about a second of `due_at`, or as soon as newt is running again if it was down. If the inbox is full, the timer waits for room.
+Once a timer is due, newt accepts its event into the session's inbox, and deletes the timer or, if it repeats, sets its next time. From there it is like any event: it waits for a running turn (or joins it, with `steer`), and failed turns are retried and end as dead letters. Timers go off within about a second of `due_at`, or as soon as newt is running again if it was down. If the inbox is full, the timer waits for room.
 
-A timer goes off once. The event's id is `timer/{id}/{due_at in ms}/{hash of its content}`, and newt adds it and deletes the timer in one step, so a crash or several instances firing the same timer add one event, and a timer you delete before it goes off never does. Setting a timer again after it went off, with the same time and content, does nothing for as long as newt keeps the consumed event.
+A timer goes off once for each time it is due. The event's id is `timer/{id}/{due_at in ms}/{hash of its content}`, and newt adds it and deletes or moves the timer in one step, so a crash or several instances firing the same timer add one event, and a timer you delete before it goes off never does. Setting a timer again after it went off, with the same time and content, does nothing for as long as newt keeps the consumed event.
 
-There are no repeating timers: set the next one when this one goes off. Deleting a session deletes its timers, and a fork does not copy them.
+**Timers that repeat.** `repeat` takes the place of `due_at` and holds exactly one of `cron` and `every_minutes`:
 
-An agent with `timers = true` in `server.toml` gets two tools for its own session, `set_timer` (a note, and a time or a number of minutes) and `cancel_timer`. Each of its turns opens with the time in UTC and the timers it has set. Its timers have ids starting with `agent-`, and arrive as `signal` events with `policy` `queue`, `priority` `background` and `meta` `{ "timer": { "id", "note" } }`. The agent sees and cancels only its own timers; your app sees all of them.
+| Field | Meaning |
+|---|---|
+| `cron` | Five fields: minute, hour, day of month, month, day of week. |
+| `timezone` | The IANA time zone `cron` is read in. Default `UTC`. |
+| `every_minutes` | At least 1, counted from `from`, which it needs. For a rhythm cron cannot say, such as every two weeks (`20160`). It does not follow daylight saving time. |
+| `from` | RFC 3339. It does not go off before this time. |
+| `until` | RFC 3339. It does not go off after this time, and is deleted after its last one. |
+
+- Newt answers with the timer and its first `due_at`; in `GET`, `due_at` is the next time. A repeat that is wrong or never goes off is a 400 that says why.
+- After a downtime it goes off once, however many times it missed, then at its next time. The same holds while the inbox is full.
+- When the clocks change, a `cron` time that is skipped goes off right after the gap and one that comes twice goes off once. An expression with `*` or `/` in the minute or hour follows the clock instead: it skips what does not exist and goes off in both hours.
+- Set it as often as you like, for instance each time your app starts: with the same `repeat` its next time does not move, and one that is overdue still goes off.
+- It goes off whether or not the turn before it is done or failed. The events wait in the inbox, up to its limit.
+
+Deleting a session deletes its timers, and a fork does not copy them.
+
+An agent with `timers = true` in `server.toml` gets two tools for its own session, `set_timer` (a note, and a time, a number of minutes, or a `cron` with its `timezone` and `until`) and `cancel_timer`. Each of its turns opens with the time in UTC and the timers it has set. Its timers have ids starting with `agent-`, and arrive as `signal` events with `policy` `queue`, `priority` `background` and `meta` `{ "timer": { "id", "note" } }`. The agent sees and cancels only its own timers; your app sees all of them.
 
 ## 6. How a turn ends
 
