@@ -4,7 +4,7 @@
     reason = "tests fail loudly on setup errors; the scripted model answers at once"
 )]
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -14,6 +14,7 @@ use newt_core::prompt::ModelRequest;
 use newt_core::provider::{
     CallTiming, Model, ModelResponse, ProviderError, StopReason, StreamEvent, Usage,
 };
+use newt_server::agents::{AgentOptions, Agents};
 use newt_server::backend::StaticBackend;
 use newt_server::http::{AppState, router};
 use newt_server::runner::{Runner, RunnerConfig};
@@ -94,7 +95,13 @@ fn runner(
             backoff_base: Duration::from_millis(10),
             ..RunnerConfig::default()
         })
-        .timers(HashSet::from(["assistant".to_owned()]))
+        .agents(Agents::from_iter([(
+            "assistant",
+            AgentOptions {
+                timers: true,
+                ..AgentOptions::default()
+            },
+        )]))
         .build();
     (runner, requests)
 }
@@ -224,21 +231,11 @@ async fn a_timer_waits_for_room_in_a_full_inbox_and_holds_up_no_other_session(po
 }
 
 async fn serve(pool: PgPool) -> String {
-    let state = AppState {
-        store: Store::postgres(pool),
-        tokens: Arc::new(HashMap::from([(
-            "assistant".to_owned(),
-            "secret".to_owned(),
-        )])),
-        live: newt_server::live::Topics::default(),
-        shutdown: CancellationToken::new(),
-        observers: newt_server::observe::events::Observers::default(),
-        live_meta: Arc::default(),
-        live_stream: Arc::default(),
-        dry_run: Arc::default(),
-        budgets: Arc::default(),
-        metrics: Arc::default(),
-    };
+    let state = AppState::new(
+        Store::postgres(pool),
+        HashMap::from([("assistant".to_owned(), "secret".to_owned())]),
+        newt_server::live::Topics::default(),
+    );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, router(state)).await.unwrap() });

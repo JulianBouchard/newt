@@ -16,13 +16,12 @@ use std::time::Instant;
 use anyhow::{Context, bail};
 use newt_mcp::home::{HomeBackend, HomeServer};
 use newt_otlp::{OtlpConfig, OtlpSink};
+use newt_server::agents::Agents;
 use newt_server::budget::Budgets;
 use newt_server::http::{self, AppState};
 use newt_server::live;
 use newt_server::observe::events::{ServerEventKind, TurnEvents};
 use newt_server::observe::jsonl::JsonlSink;
-use newt_server::runner::capabilities::MemoryLevel;
-use newt_server::runner::dry_run::DryRun;
 use newt_server::runner::failures::GiveUpAfter;
 use newt_server::runner::{Runner, RunnerConfig};
 use newt_server::store::database;
@@ -201,12 +200,8 @@ impl Newt {
                 ..RunnerConfig::default()
             })
             .live(live_topics.clone())
-            .live_stream(access.live_stream.clone())
-            .live_meta(access.live_meta.clone())
-            .timers(access.timers)
-            .budgets(Arc::clone(&budgets))
-            .dry_run(access.dry_run.clone())
-            .memory(access.memory);
+            .agents(access.agents.clone())
+            .budgets(Arc::clone(&budgets));
         if let Some(policy) = failures {
             runner = runner.failures(policy.part);
         }
@@ -234,10 +229,8 @@ impl Newt {
             live: live_topics,
             shutdown: shutdown.clone(),
             observers: runner.observers(),
-            live_meta: Arc::new(access.live_meta),
-            live_stream: Arc::new(access.live_stream),
+            agents: access.agents,
             budgets,
-            dry_run: Arc::new(access.dry_run.into_keys().collect()),
             metrics: runner.metrics(),
         };
 
@@ -373,24 +366,20 @@ fn trace_export(config: &ServerConfig, slots: &mut Slots) -> anyhow::Result<()> 
 struct AgentAccess {
     tokens: HashMap<String, String>,
     homes: BTreeMap<String, HomeServer>,
-    live_meta: HashSet<String>,
-    live_stream: HashSet<String>,
+    agents: Agents,
     max_pending: HashMap<String, usize>,
-    memory: HashMap<String, MemoryLevel>,
-    timers: HashSet<String>,
-    dry_run: HashMap<String, DryRun>,
 }
 
 fn agent_access(config: &ServerConfig) -> anyhow::Result<AgentAccess> {
     let mut access = AgentAccess {
         tokens: HashMap::new(),
         homes: BTreeMap::new(),
-        live_meta: HashSet::new(),
-        live_stream: HashSet::new(),
+        agents: config
+            .agents
+            .iter()
+            .map(|(name, agent)| (name.clone(), agent.options()))
+            .collect(),
         max_pending: HashMap::new(),
-        memory: HashMap::new(),
-        timers: HashSet::new(),
-        dry_run: HashMap::new(),
     };
     for (name, agent) in &config.agents {
         let token = config.secret(&agent.token_env)?;
@@ -404,22 +393,9 @@ fn agent_access(config: &ServerConfig) -> anyhow::Result<AgentAccess> {
                 token: token.clone(),
             },
         );
-        if agent.live_meta {
-            access.live_meta.insert(name.clone());
-        }
-        if agent.live_stream {
-            access.live_stream.insert(name.clone());
-        }
         access
             .max_pending
             .insert(name.clone(), agent.max_pending_events);
-        if agent.timers {
-            access.timers.insert(name.clone());
-        }
-        if let Some(answers) = agent.dry_run.clone() {
-            access.dry_run.insert(name.clone(), DryRun { answers });
-        }
-        access.memory.insert(name.clone(), agent.memory);
         access.tokens.insert(name.clone(), token);
     }
     Ok(access)

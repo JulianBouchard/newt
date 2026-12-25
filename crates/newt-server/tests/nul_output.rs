@@ -5,7 +5,6 @@
 )]
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use newt_capabilities::workspace::Workspace;
@@ -14,6 +13,7 @@ use newt_core::prompt::ModelRequest;
 use newt_core::provider::{
     CallTiming, Model, ModelResponse, ProviderError, StopReason, StreamEvent, Usage,
 };
+use newt_server::agents::{AgentOptions, Agents};
 use newt_server::backend::StaticBackend;
 use newt_server::http::{AppState, router};
 use newt_server::live::spawn_listener;
@@ -57,6 +57,13 @@ impl Model for NulWriter {
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_nul_in_model_output_still_commits_the_turn(pool: PgPool) {
     let (live, _listener) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
+    let agents = Agents::from_iter([(
+        "assistant",
+        AgentOptions {
+            live_stream: true,
+            ..AgentOptions::default()
+        },
+    )]);
     let runner = Runner::builder(
         Store::postgres(pool.clone()),
         StaticBackend {
@@ -73,23 +80,16 @@ async fn a_nul_in_model_output_still_commits_the_turn(pool: PgPool) {
         ..RunnerConfig::default()
     })
     .live(live.clone())
-    .live_stream(["assistant".to_owned()].into())
+    .agents(agents.clone())
     .build();
     std::mem::forget(runner.spawn_loops());
     let state = AppState {
-        store: Store::postgres(pool.clone()),
-        tokens: Arc::new(HashMap::from([(
-            "assistant".to_owned(),
-            "secret".to_owned(),
-        )])),
-        live,
-        shutdown: CancellationToken::new(),
-        observers: newt_server::observe::events::Observers::default(),
-        live_meta: Arc::default(),
-        live_stream: Arc::new(["assistant".to_owned()].into()),
-        dry_run: Arc::default(),
-        budgets: Arc::default(),
-        metrics: Arc::default(),
+        agents,
+        ..AppState::new(
+            Store::postgres(pool.clone()),
+            HashMap::from([("assistant".to_owned(), "secret".to_owned())]),
+            live,
+        )
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();

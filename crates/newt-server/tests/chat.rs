@@ -1,7 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "tests fail loudly on setup errors")]
 
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use newt_capabilities::workspace::Workspace;
@@ -10,6 +9,7 @@ use newt_core::prompt::ModelRequest;
 use newt_core::provider::{
     CallTiming, Model, ModelResponse, ProviderError, StopReason, StreamEvent, Usage,
 };
+use newt_server::agents::{AgentOptions, Agents};
 use newt_server::backend::StaticBackend;
 use newt_server::http::{AppState, router};
 use newt_server::live::spawn_listener;
@@ -87,11 +87,13 @@ impl Model for TwoStepModel {
 
 async fn start(pool: PgPool, streaming: bool) -> (String, impl Sized) {
     let (live, _listener) = spawn_listener(Store::postgres(pool.clone())).await.unwrap();
-    let agents: HashSet<String> = if streaming {
-        HashSet::from(["assistant".to_owned()])
-    } else {
-        HashSet::new()
-    };
+    let agents = Agents::from_iter([(
+        "assistant",
+        AgentOptions {
+            live_stream: streaming,
+            ..AgentOptions::default()
+        },
+    )]);
     let runner = Runner::builder(
         Store::postgres(pool.clone()),
         StaticBackend {
@@ -105,23 +107,16 @@ async fn start(pool: PgPool, streaming: bool) -> (String, impl Sized) {
     )
     .config(RunnerConfig::default())
     .live(live.clone())
-    .live_stream(agents.clone())
+    .agents(agents.clone())
     .build();
     let loops = runner.spawn_loops();
     let state = AppState {
-        store: Store::postgres(pool),
-        tokens: Arc::new(HashMap::from([(
-            "assistant".to_owned(),
-            "secret".to_owned(),
-        )])),
-        live,
-        shutdown: CancellationToken::new(),
-        observers: newt_server::observe::events::Observers::default(),
-        live_meta: Arc::default(),
-        live_stream: Arc::new(agents),
-        dry_run: Arc::default(),
-        budgets: Arc::default(),
-        metrics: Arc::default(),
+        agents,
+        ..AppState::new(
+            Store::postgres(pool),
+            HashMap::from([("assistant".to_owned(), "secret".to_owned())]),
+            live,
+        )
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();

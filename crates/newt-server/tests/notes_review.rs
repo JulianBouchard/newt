@@ -6,7 +6,7 @@
     reason = "tests fail loudly on setup errors; the scripted model answers at once"
 )]
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -20,6 +20,7 @@ use newt_core::provider::{
     CallTiming, Model, ModelResponse, ProviderError, StopReason, StreamEvent, Usage,
 };
 use newt_core::tools::{Retention, ToolDef, ToolOutput};
+use newt_server::agents::{AgentOptions, Agents};
 use newt_server::backend::StaticBackend;
 use newt_server::runner::capabilities::{CapabilitySource, MemoryLevel, TurnScope};
 use newt_server::runner::{Runner, RunnerConfig};
@@ -141,7 +142,13 @@ async fn converse(
             ..RunnerConfig::default()
         })
         .capability(Arc::new(ledger.clone()))
-        .memory(HashMap::from([("assistant".to_owned(), memory)]))
+        .agents(Agents::from_iter([(
+            "assistant",
+            AgentOptions {
+                memory,
+                ..AgentOptions::default()
+            },
+        )]))
         .build();
     for turn in 0..turns {
         let event: InboundEvent = serde_json::from_value(json!({

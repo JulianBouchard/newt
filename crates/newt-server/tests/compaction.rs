@@ -1,6 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "tests fail loudly on setup errors")]
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -12,6 +12,7 @@ use newt_core::provider::{
     CallTiming, Model, ModelResponse, ProviderError, StopReason, StreamEvent, Usage,
 };
 use newt_core::tools::NoTools;
+use newt_server::agents::{AgentOptions, Agents};
 use newt_server::backend::{
     AgentSettings, Backend, BackendError, Prepared, SessionState, TurnRequest, TurnState,
 };
@@ -256,7 +257,13 @@ fn runner(pool: &PgPool, model: Chatty) -> Runner<Budgeted, Chatty> {
             sweep_every: Duration::from_millis(50),
             ..RunnerConfig::default()
         })
-        .memory(HashMap::from([("assistant".to_owned(), memory)]))
+        .agents(Agents::from_iter([(
+            "assistant",
+            AgentOptions {
+                memory,
+                ..AgentOptions::default()
+            },
+        )]))
         .build()
 }
 

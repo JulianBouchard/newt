@@ -19,7 +19,7 @@ mod timers;
 mod turn;
 mod wakeups;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -30,6 +30,7 @@ use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::agents::Agents;
 use crate::backend::{Backend, Prepared};
 use crate::budget::{Budgets, Meter};
 use crate::live::Topics;
@@ -37,8 +38,8 @@ use crate::observe::events::{Observer, Observers, ServerEventKind};
 use crate::observe::metrics::Metrics;
 use crate::runner::cache_keys::{Buckets, CacheKeys};
 use crate::runner::cancel::RunningTurns;
-use crate::runner::capabilities::{CapabilitySource, MemoryLevel, TurnCapabilities, TurnScope};
-use crate::runner::dry_run::{DryRun, DryRunHost};
+use crate::runner::capabilities::{CapabilitySource, TurnCapabilities, TurnScope};
+use crate::runner::dry_run::DryRunHost;
 use crate::runner::failures::{FailurePolicy, GiveUpAfter};
 use crate::runner::images::Images;
 use crate::sessions::Lease;
@@ -143,13 +144,9 @@ pub(crate) struct Inner<B, M> {
     pub(crate) cache_keys: CacheKeys,
     pub(crate) hooks: Hooks,
     pub(crate) notifications: Topics,
-    pub(crate) live_stream: HashSet<String>,
-    pub(crate) live_meta: HashSet<String>,
-    timers: HashSet<String>,
-    dry_run: HashMap<String, DryRun>,
+    pub(crate) agents: Agents,
     budgets: Arc<Budgets>,
     images: Images,
-    memory: HashMap<String, MemoryLevel>,
     slots: Slots,
     tasks: TaskTracker,
     pub(crate) stopping: CancellationToken,
@@ -168,13 +165,11 @@ impl<B, M> Inner<B, M> {
         self.hooks.observers.server(kind);
     }
 
-    pub(crate) fn memory_level(&self, agent: &str) -> MemoryLevel {
-        self.memory.get(agent).copied().unwrap_or_default()
-    }
-
     /// The capabilities that give a turn of the leased session its memory.
     fn memory(&self, lease: &Lease) -> Vec<Box<dyn Capability>> {
-        self.memory_level(&lease.agent)
+        self.agents
+            .get(&lease.agent)
+            .memory
             .capabilities(&self.store, lease)
     }
 
@@ -187,7 +182,7 @@ impl<B, M> Inner<B, M> {
     ) -> DryRunHost<'a, H> {
         DryRunHost {
             host: &prepared.host,
-            dry_run: self.dry_run.get(&lease.agent),
+            dry_run: self.agents.get(&lease.agent).dry_run.as_ref(),
             tools: &prepared.tools,
         }
     }
@@ -227,8 +222,9 @@ impl<B, M> Inner<B, M> {
 
     /// The timer tools over the leased session, for an agent that has them.
     fn timers(&self, lease: &Lease, turn: &str) -> Option<Box<dyn Capability>> {
-        self.timers
-            .contains(&lease.agent)
+        self.agents
+            .get(&lease.agent)
+            .timers
             .then(|| capabilities::timers(&self.store, lease, turn))
     }
 }
@@ -282,12 +278,8 @@ pub struct RunnerBuilder<B, M> {
     config: RunnerConfig,
     hooks: Hooks,
     notifications: Topics,
-    live_stream: HashSet<String>,
-    live_meta: HashSet<String>,
-    timers: HashSet<String>,
-    dry_run: HashMap<String, DryRun>,
+    agents: Agents,
     budgets: Arc<Budgets>,
-    memory: HashMap<String, MemoryLevel>,
 }
 
 impl<B, M> std::fmt::Debug for RunnerBuilder<B, M> {
@@ -342,31 +334,10 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
         self
     }
 
-    /// The agents whose model output streams on the live feed.
+    /// What each agent has turned on; the same as the HTTP API's.
     #[must_use]
-    pub fn live_stream(mut self, agents: HashSet<String>) -> Self {
-        self.live_stream = agents;
-        self
-    }
-
-    /// The agents whose `received` live frames carry the event's `meta`.
-    #[must_use]
-    pub fn live_meta(mut self, agents: HashSet<String>) -> Self {
-        self.live_meta = agents;
-        self
-    }
-
-    /// The agents that get the timer tools.
-    #[must_use]
-    pub fn timers(mut self, agents: HashSet<String>) -> Self {
-        self.timers = agents;
-        self
-    }
-
-    /// The agents on a dry run, and how their calls are answered.
-    #[must_use]
-    pub fn dry_run(mut self, agents: HashMap<String, DryRun>) -> Self {
-        self.dry_run = agents;
+    pub fn agents(mut self, agents: Agents) -> Self {
+        self.agents = agents;
         self
     }
 
@@ -374,13 +345,6 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
     #[must_use]
     pub fn budgets(mut self, budgets: Arc<Budgets>) -> Self {
         self.budgets = budgets;
-        self
-    }
-
-    /// Each agent's memory; [`MemoryLevel::Remember`] for an agent left out.
-    #[must_use]
-    pub fn memory(mut self, levels: HashMap<String, MemoryLevel>) -> Self {
-        self.memory = levels;
         self
     }
 
@@ -392,12 +356,8 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
             config,
             hooks,
             notifications,
-            live_stream,
-            live_meta,
-            timers,
-            dry_run,
+            agents,
             budgets,
-            memory,
         } = self;
         let owner = format!(
             "{}-{}-{}",
@@ -415,13 +375,9 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
                 cache_keys: CacheKeys::new(config.cache_key_buckets),
                 hooks,
                 notifications,
-                live_stream,
-                live_meta,
-                timers,
-                dry_run,
+                agents,
                 budgets,
                 images: Images::new(config.private_image_urls),
-                memory,
                 slots: Slots::new(config),
                 tasks: TaskTracker::new(),
                 stopping: CancellationToken::new(),
@@ -450,12 +406,8 @@ impl<B: Backend, M: Model + 'static> Runner<B, M> {
                 capabilities: Vec::new(),
             },
             notifications: Topics::default(),
-            live_stream: HashSet::new(),
-            live_meta: HashSet::new(),
-            timers: HashSet::new(),
-            dry_run: HashMap::new(),
+            agents: Agents::default(),
             budgets: Arc::default(),
-            memory: HashMap::new(),
         }
     }
 

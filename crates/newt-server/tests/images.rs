@@ -133,18 +133,11 @@ impl Newt {
             })
             .build();
         std::mem::forget(runner.spawn_loops());
-        let state = AppState {
+        let state = AppState::new(
             store,
-            tokens: Arc::new(HashMap::from([("shop".to_owned(), "secret".to_owned())])),
-            live: newt_server::live::Topics::default(),
-            shutdown: CancellationToken::new(),
-            observers: newt_server::observe::events::Observers::default(),
-            live_meta: Arc::default(),
-            live_stream: Arc::default(),
-            budgets: Arc::default(),
-            dry_run: Arc::default(),
-            metrics: Arc::default(),
-        };
+            HashMap::from([("shop".to_owned(), "secret".to_owned())]),
+            newt_server::live::Topics::default(),
+        );
         Self {
             url: serve(router(state)).await,
             pictures: pictures().await,

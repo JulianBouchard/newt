@@ -1,7 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "tests fail loudly on setup errors")]
 
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use newt_capabilities::workspace::Workspace;
@@ -15,7 +14,6 @@ use newt_server::testing::GatedModel;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tokio::task::JoinHandle;
-use tokio_util::sync::CancellationToken;
 
 struct Node {
     base: String,
@@ -64,19 +62,12 @@ async fn start(pool: &PgPool, lease_ttl: Duration, notifications: Notifications)
     .build();
     tasks.push(runner.spawn_loops());
     let state = AppState {
-        store: store.clone(),
-        tokens: Arc::new(HashMap::from([(
-            "assistant".to_owned(),
-            "secret".to_owned(),
-        )])),
-        live: topics.clone(),
-        shutdown: CancellationToken::new(),
-        observers: newt_server::observe::events::Observers::default(),
-        live_meta: Arc::default(),
-        live_stream: Arc::default(),
-        dry_run: Arc::default(),
-        budgets: Arc::default(),
         metrics: runner.metrics(),
+        ..AppState::new(
+            store.clone(),
+            HashMap::from([("assistant".to_owned(), "secret".to_owned())]),
+            topics.clone(),
+        )
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();

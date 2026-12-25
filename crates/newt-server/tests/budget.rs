@@ -98,16 +98,12 @@ impl Newt {
         std::mem::forget(runner.spawn_loops());
         let tokens = ["capped", "free"].map(|agent| (agent.to_owned(), "secret".to_owned()));
         let state = AppState {
-            store: store.clone(),
-            tokens: Arc::new(HashMap::from(tokens)),
-            live: newt_server::live::Topics::default(),
-            shutdown: CancellationToken::new(),
-            observers: newt_server::observe::events::Observers::default(),
-            live_meta: Arc::default(),
-            live_stream: Arc::default(),
             budgets,
-            dry_run: Arc::default(),
-            metrics: Arc::default(),
+            ..AppState::new(
+                store.clone(),
+                HashMap::from(tokens),
+                newt_server::live::Topics::default(),
+            )
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());

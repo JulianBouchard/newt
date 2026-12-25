@@ -223,7 +223,7 @@ async fn run_one_turn<B: Backend, M: Model>(
         inner.notifications.clone(),
         lease.agent.clone(),
         lease.key.clone(),
-        inner.live_stream.contains(&lease.agent),
+        inner.agents.get(&lease.agent).live_stream,
     );
     let session = format!("{}/{}", lease.agent, lease.key);
     let cache_key = inner.cache_keys.key(&lease.agent, &lease.key);
@@ -265,7 +265,7 @@ async fn run_one_turn<B: Backend, M: Model>(
             approved: approved(&plan.events),
         },
         &TurnSettings {
-            streams_text: inner.live_stream.contains(&lease.agent),
+            streams_text: inner.agents.get(&lease.agent).live_stream,
             ..prepared.settings.turn(lane, reset)
         },
     )

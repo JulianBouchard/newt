@@ -1,6 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "tests fail loudly on setup errors")]
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -11,6 +11,7 @@ use newt_core::prompt::ModelRequest;
 use newt_core::provider::{
     CallTiming, Model, ModelResponse, ProviderError, StopReason, StreamEvent, Usage,
 };
+use newt_server::agents::{AgentOptions, Agents};
 use newt_server::backend::StaticBackend;
 use newt_server::live::spawn_listener;
 use newt_server::runner::{Runner, RunnerConfig};
@@ -112,11 +113,13 @@ async fn frames_with_opt_in(pool: PgPool, opted_in: bool) -> Vec<Value> {
     )
     .config(RunnerConfig::default())
     .live(live)
-    .live_stream(if opted_in {
-        HashSet::from(["assistant".to_owned()])
-    } else {
-        HashSet::new()
-    })
+    .agents(Agents::from_iter([(
+        "assistant",
+        AgentOptions {
+            live_stream: opted_in,
+            ..AgentOptions::default()
+        },
+    )]))
     .build();
     let loops = runner.spawn_loops();
     let frames = live_frames(&pool, "assistant").await;
@@ -297,7 +300,20 @@ async fn heard_after_a_stop(streams: bool) -> String {
         ..RunnerConfig::default()
     })
     .live(live)
-    .live_stream(streaming.into_iter().collect())
+    .agents(
+        streaming
+            .into_iter()
+            .map(|agent| {
+                (
+                    agent,
+                    AgentOptions {
+                        live_stream: true,
+                        ..AgentOptions::default()
+                    },
+                )
+            })
+            .collect(),
+    )
     .build();
     let _loops = runner.spawn_loops();
     let send = async |id: &str, text: &str| {

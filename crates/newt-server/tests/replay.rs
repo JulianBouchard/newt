@@ -5,7 +5,6 @@
 )]
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use newt_capabilities::workspace::Workspace;
@@ -88,21 +87,14 @@ async fn start(pool: &PgPool) -> String {
     .live(live.clone())
     .build();
     std::mem::forget(runner.spawn_loops());
-    let state = AppState {
-        store: Store::postgres(pool.clone()),
-        tokens: Arc::new(HashMap::from([
+    let state = AppState::new(
+        Store::postgres(pool.clone()),
+        HashMap::from([
             ("assistant".to_owned(), "secret".to_owned()),
             ("canary".to_owned(), "secret".to_owned()),
-        ])),
+        ]),
         live,
-        shutdown: CancellationToken::new(),
-        observers: newt_server::observe::events::Observers::default(),
-        live_meta: Arc::default(),
-        live_stream: Arc::default(),
-        dry_run: Arc::default(),
-        budgets: Arc::default(),
-        metrics: Arc::default(),
-    };
+    );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, router(state)).await.unwrap() });

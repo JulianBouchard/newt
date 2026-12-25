@@ -1,7 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "tests fail loudly on setup errors")]
 
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::time::Duration;
 
 use newt_server::http::{AppState, router};
@@ -10,26 +9,15 @@ use newt_server::store::Store;
 use newt_server::store::postgres::PgStore;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use tokio_util::sync::CancellationToken;
 
 fn state(pool: PgPool, cap: usize) -> AppState {
-    AppState {
-        store: Store::new(
+    AppState::new(
+        Store::new(
             PgStore::new(pool).with_max_pending(HashMap::from([("assistant".to_owned(), cap)])),
         ),
-        tokens: Arc::new(HashMap::from([(
-            "assistant".to_owned(),
-            "secret".to_owned(),
-        )])),
-        live: Topics::default(),
-        shutdown: CancellationToken::new(),
-        observers: newt_server::observe::events::Observers::default(),
-        live_meta: Arc::default(),
-        live_stream: Arc::default(),
-        dry_run: Arc::default(),
-        budgets: Arc::default(),
-        metrics: Arc::default(),
-    }
+        HashMap::from([("assistant".to_owned(), "secret".to_owned())]),
+        Topics::default(),
+    )
 }
 
 async fn serve(state: AppState) -> String {

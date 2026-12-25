@@ -1,7 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "tests fail loudly on setup errors")]
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use newt_capabilities::workspace::Workspace;
@@ -14,7 +13,6 @@ use newt_server::store::postgres::PgStore;
 use newt_server::testing::GatedModel;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use tokio_util::sync::CancellationToken;
 
 struct Harness {
     base: String,
@@ -48,19 +46,12 @@ async fn start(pool: &PgPool) -> Harness {
     .build();
     let _loops = runner.spawn_loops();
     let state = AppState {
-        store,
-        tokens: Arc::new(HashMap::from([(
-            "assistant".to_owned(),
-            "secret".to_owned(),
-        )])),
-        live,
-        shutdown: CancellationToken::new(),
-        observers: newt_server::observe::events::Observers::default(),
-        live_meta: Arc::default(),
-        live_stream: Arc::default(),
-        dry_run: Arc::default(),
-        budgets: Arc::default(),
         metrics: runner.metrics(),
+        ..AppState::new(
+            store,
+            HashMap::from([("assistant".to_owned(), "secret".to_owned())]),
+            live,
+        )
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();

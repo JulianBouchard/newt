@@ -4,7 +4,7 @@
     reason = "tests fail loudly on setup errors; the scripted model answers at once"
 )]
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -16,6 +16,7 @@ use newt_core::provider::{
     CallTiming, Model, ModelResponse, ProviderError, StopReason, StreamEvent, Usage,
 };
 use newt_core::tools::{CallContext, Retention, ToolDef, ToolHost, ToolOutput};
+use newt_server::agents::{AgentOptions, Agents};
 use newt_server::backend::{Backend, BackendError, Prepared, StaticBackend, TurnRequest};
 use newt_server::runner::dry_run::DryRun;
 use newt_server::runner::{Runner, RunnerConfig};
@@ -163,9 +164,13 @@ async fn one_turn(dry_run: Option<DryRun>) -> (App, String) {
             shutdown_grace: Duration::from_secs(1),
             ..RunnerConfig::default()
         })
-        .dry_run(HashMap::from_iter(
-            dry_run.map(|dry_run| ("shop".to_owned(), dry_run)),
-        ))
+        .agents(Agents::from_iter([(
+            "shop",
+            AgentOptions {
+                dry_run,
+                ..AgentOptions::default()
+            },
+        )]))
         .build();
     let loops = runner.spawn_loops();
     let event: InboundEvent =
