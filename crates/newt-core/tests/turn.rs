@@ -164,6 +164,7 @@ fn external_tools() -> Vec<ToolDef> {
         extensions: newt_core::tools::Extensions::new(),
         ends_turn: false,
         idempotent: retention == Retention::Outward,
+        needs_approval: false,
     };
     let ending = |name: &str, retention| ToolDef {
         ends_turn: true,
@@ -262,6 +263,7 @@ async fn run_with(
                 &Memory,
             ],
             replay: Vec::new(),
+            approved: Vec::new(),
         },
         &TurnSettings {
             model: "scripted",
@@ -777,6 +779,7 @@ async fn a_cancelled_turn_starts_no_outward_calls_and_reports_cancellation() {
                 &Memory,
             ],
             replay: Vec::new(),
+            approved: Vec::new(),
         },
         &TurnSettings {
             model: "scripted",

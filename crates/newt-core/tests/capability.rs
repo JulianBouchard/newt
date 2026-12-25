@@ -184,6 +184,7 @@ async fn run(
             events: vec![Message::user_text("Count this.")],
             capabilities: &[capability],
             replay,
+            approved: Vec::new(),
         },
         &TurnSettings {
             model: "scripted",
@@ -392,6 +393,7 @@ async fn a_capability_whose_tools_are_all_off_takes_no_part() {
             events: vec![Message::user_text("Hello.")],
             capabilities: &[&remembers],
             replay: Vec::new(),
+            approved: Vec::new(),
         },
         &TurnSettings {
             model: "scripted",

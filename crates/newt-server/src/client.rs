@@ -7,7 +7,7 @@ use anyhow::{Context, bail};
 use newt_core::message::{Message, Part, Role};
 use reqwest::{RequestBuilder, StatusCode};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 const POLL: Duration = Duration::from_millis(300);
 const TURN_TIMEOUT: Duration = Duration::from_mins(5);
@@ -206,8 +206,32 @@ impl Client {
         id: &str,
         text: &str,
     ) -> anyhow::Result<()> {
-        let event = json!({ "id": id, "text": text, "policy": "queue" });
-        self.send(self.http.post(self.url(session, "/events")).json(&event))
+        self.post_event(
+            session,
+            &json!({ "id": id, "text": text, "policy": "queue" }),
+        )
+        .await
+    }
+
+    /// Sends the person's approval of the calls the live feed asked about
+    /// (`approval_needed`).
+    pub async fn approve(
+        &self,
+        session: &SessionRef,
+        id: &str,
+        approvals: &[String],
+    ) -> anyhow::Result<()> {
+        let event = json!({
+            "id": id,
+            "text": "Approved.",
+            "policy": "queue",
+            "meta": { "newt/approved": approvals },
+        });
+        self.post_event(session, &event).await
+    }
+
+    async fn post_event(&self, session: &SessionRef, event: &Value) -> anyhow::Result<()> {
+        self.send(self.http.post(self.url(session, "/events")).json(event))
             .await
             .with_context(|| format!("sending an event to {session}"))
     }

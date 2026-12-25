@@ -149,6 +149,16 @@ pub enum EventKind {
         name: String,
         message: String,
     },
+    /// A call that runs only once the person approved it. `approval` is what
+    /// the app sends back to approve this very call. Live only.
+    ApprovalNeeded {
+        session: String,
+        turn: String,
+        call_id: String,
+        name: String,
+        approval: String,
+        input: serde_json::Value,
+    },
     ToolFinished {
         session: String,
         turn: String,
@@ -185,6 +195,7 @@ impl EventKind {
                 | Self::ToolInputDelta { .. }
                 | Self::ToolInput { .. }
                 | Self::ToolOutput { .. }
+                | Self::ApprovalNeeded { .. }
         )
     }
 }

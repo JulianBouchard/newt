@@ -306,6 +306,7 @@ async fn connect_to(server: Server) -> Result<Toolset, String> {
             url,
             auth: McpAuth::Bearer("agent-token".into()),
             tools: None,
+            approve: Vec::new(),
         },
         &[],
     )
@@ -598,6 +599,7 @@ async fn an_mcp_write_invalidates_a_page_and_the_next_read_refetches_it() {
                 &Memory,
             ],
             replay: Vec::new(),
+            approved: Vec::new(),
         },
         &TurnSettings {
             model: "scripted",
@@ -661,6 +663,7 @@ async fn a_server_url_that_is_not_http_is_refused() {
             url: "ftp://example.test/mcp".into(),
             auth: McpAuth::Bearer("agent-token".into()),
             tools: None,
+            approve: Vec::new(),
         },
         &[],
     )
@@ -676,6 +679,7 @@ fn tokens_never_appear_in_debug_output() {
         url: "https://example.test/mcp".into(),
         auth: McpAuth::Bearer("super-secret-value".into()),
         tools: None,
+        approve: Vec::new(),
     };
     let printed = format!("{server:?}");
     assert!(printed.contains("Bearer"));
@@ -692,6 +696,7 @@ async fn a_lost_connection_marks_the_toolset_broken_and_says_the_outcome_is_unkn
             url,
             auth: McpAuth::None,
             tools: None,
+            approve: Vec::new(),
         },
         &[],
     )

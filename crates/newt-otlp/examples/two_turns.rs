@@ -147,6 +147,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     &Memory,
                 ],
                 replay: Vec::new(),
+                approved: Vec::new(),
             },
             &settings,
         )

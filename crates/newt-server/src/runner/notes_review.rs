@@ -98,6 +98,7 @@ async fn review_if_due<B: Backend, M: Model>(
             events: Vec::new(),
             capabilities: &capabilities.list(),
             replay: Vec::new(),
+            approved: Vec::new(),
         },
         &TurnSettings {
             max_model_calls: MAX_MODEL_CALLS,

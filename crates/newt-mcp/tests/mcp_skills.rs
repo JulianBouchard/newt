@@ -152,6 +152,7 @@ async fn connect(server: Server) -> Toolset {
             url: format!("http://{address}/mcp"),
             auth: McpAuth::None,
             tools: None,
+            approve: Vec::new(),
         },
         &[],
     )

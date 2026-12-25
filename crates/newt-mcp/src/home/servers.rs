@@ -108,6 +108,10 @@ pub struct AddedServer {
     /// when left out.
     #[serde(default)]
     pub tools: Option<Vec<String>>,
+    /// The tools that run only once the person approved the call, by the
+    /// server's own names.
+    #[serde(default)]
+    pub approve: Vec<String>,
 }
 
 pub(super) const fn default_history_budget() -> u32 {
@@ -160,6 +164,7 @@ pub(super) fn resolve(servers: &[AddedServer]) -> Result<Vec<McpServer>, String>
                 url: server.url.clone(),
                 auth,
                 tools: server.tools.clone(),
+                approve: server.approve.clone(),
             })
         })
         .collect()

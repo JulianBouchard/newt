@@ -10,7 +10,11 @@ use newt_core::journal::JournalEntry;
 use newt_core::message::Message;
 use newt_core::prompt::Lane;
 use newt_core::provider::Model;
+use serde::Deserialize;
 use serde_json::Value;
+
+/// In an event's `meta`: the ids of the calls the person approved.
+pub(crate) const META_APPROVED: &str = "newt/approved";
 
 pub(super) struct TurnPlan {
     pub(super) turn_id: String,
@@ -62,6 +66,21 @@ pub(super) fn apply_choice<H>(
     Ok((choice.reset, to_journal))
 }
 
+/// The calls the person approved, from the `meta` of the events a turn
+/// answers. Anything but a list of ids approves nothing.
+pub(super) fn approved(events: &[PendingEvent]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|event| event.meta.as_ref()?.get(META_APPROVED))
+        .filter_map(|ids| {
+            Vec::<String>::deserialize(ids)
+                .inspect_err(|error| tracing::error!(%error, "an event's `{META_APPROVED}` is not a list of approval ids"))
+                .ok()
+        })
+        .flatten()
+        .collect()
+}
+
 pub(super) async fn event_messages(
     images: &Images,
     events: &[PendingEvent],
@@ -102,6 +121,9 @@ pub(super) async fn ready_turn<B: Backend, M: Model>(
         let mut prepared = inner.backend.prepare(&lease.agent, session, &request).await;
         if let (true, Ok(prepared)) = (dry_run, &mut prepared) {
             prepared.turn_end = false;
+            for tool in &mut prepared.tools {
+                tool.needs_approval = false;
+            }
         }
         (prepared, elapsed_ms(started))
     };
@@ -151,4 +173,34 @@ pub(super) async fn begin_turn<B: Backend, M: Model>(
         return Ok(None);
     };
     Ok(Some((history, elapsed_ms(started), pool_wait_ms)))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn events_approve_calls_by_a_list_of_ids() {
+        let event = |meta| PendingEvent {
+            inbox_id: 1,
+            event_id: "e1".into(),
+            interactive: true,
+            steer: false,
+            text: "Approved.".into(),
+            images: Vec::new(),
+            meta,
+        };
+        let events = [
+            event(None),
+            event(Some(
+                json!({ "channel": "chat", "newt/approved": ["a", "b"] }),
+            )),
+            event(Some(json!({ "newt/approved": "c" }))),
+            event(Some(json!("newt/approved"))),
+            event(Some(json!({ "newt/approved": ["d"] }))),
+        ];
+        assert_eq!(approved(&events), ["a", "b", "d"]);
+    }
 }

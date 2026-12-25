@@ -100,6 +100,7 @@ impl Backend for Provider {
                 extensions: newt_core::tools::Extensions::new(),
                 ends_turn: false,
                 idempotent: true,
+                needs_approval: false,
             }],
             context: None,
             skills: Vec::new(),

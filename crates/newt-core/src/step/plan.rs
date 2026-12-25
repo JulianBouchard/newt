@@ -1,6 +1,9 @@
+use crate::approval::approval_id;
 use crate::checkpoint::{CHECKPOINT, Checkpoint};
+use crate::event::{Event, EventKind};
 use crate::journal::Replay;
 use crate::message::ToolCall;
+use crate::sink::EventSink;
 use crate::tools::{END_TURN, EndTurn, Retention, ToolOutput};
 use crate::turn::TurnContext;
 
@@ -15,6 +18,8 @@ const CHECKPOINT_ALONE: &str =
     "Call checkpoint on its own, after your saves have succeeded, not alongside other calls.";
 const INTERRUPTED: &str = "Interrupted: newt stopped while this call was running, so it may or may not have taken effect. Check the current state before calling it again.";
 const NO_SENDS_WHILE_COMPACTING: &str = "Not run: nothing is sent while compacting.";
+const NO_APPROVALS_WHILE_COMPACTING: &str =
+    "Not run: this tool needs the person's approval, which nobody is asked for while compacting.";
 const END_TURN_WHILE_COMPACTING: &str = "Compaction ends with checkpoint, not end_turn.";
 
 pub(super) enum Plan {
@@ -43,6 +48,7 @@ pub(super) fn plan_calls(
     tool_calls: &[ToolCall],
     context: &TurnContext<'_>,
     replay: &Replay,
+    sink: &dyn EventSink,
 ) -> Planned {
     let mut end = None;
     let mut end_slot = None;
@@ -59,6 +65,11 @@ pub(super) fn plan_calls(
                     )),
                     0,
                 );
+            }
+            if context.needs_approval.contains(&call.name)
+                && let Some(refused) = without_approval(call, context, sink)
+            {
+                return Plan::Done(refused, 0);
             }
             if let Some(output) = replay.output(&call.id) {
                 if let Some(capability) = context.owner(&call.name) {
@@ -116,6 +127,34 @@ pub(super) fn plan_calls(
         end_slot,
         checkpoint,
     }
+}
+
+/// Uses up the approval of a call. Without one, asks the app for it and
+/// returns what the model is told.
+fn without_approval(
+    call: &ToolCall,
+    context: &TurnContext<'_>,
+    sink: &dyn EventSink,
+) -> Option<ToolOutput> {
+    if context.ending.is_compaction() {
+        return Some(failure(NO_APPROVALS_WHILE_COMPACTING));
+    }
+    let id = approval_id(context.ids.session, call);
+    if context.approvals.take(&id) {
+        return None;
+    }
+    sink.emit(Event::now(EventKind::ApprovalNeeded {
+        session: context.ids.session.to_owned(),
+        turn: context.ids.turn.to_owned(),
+        call_id: call.id.clone(),
+        name: call.name.clone(),
+        approval: id,
+        input: call.arguments.clone(),
+    }));
+    let name = &call.name;
+    Some(failure(format!(
+        "`{name}` needs the person's approval before it runs. Nothing was done yet. They can see this call and approve or decline it: tell them what it would do. Once they approve, call `{name}` again with exactly the same arguments."
+    )))
 }
 
 fn plan_checkpoint(

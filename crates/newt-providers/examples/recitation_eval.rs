@@ -408,6 +408,7 @@ async fn run_job(client: &ProviderClient, model: &str, job: &Job, run: u64) -> V
                 &Memory,
             ],
             replay: Vec::new(),
+            approved: Vec::new(),
         },
         &settings,
     )

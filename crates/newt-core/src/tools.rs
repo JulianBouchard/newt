@@ -58,6 +58,8 @@ pub struct ToolDef {
     /// A call repeated with the same idempotency key takes effect once, so a
     /// `durable` call interrupted by a crash is run again instead of reported.
     pub idempotent: bool,
+    /// A call runs only once the person approved it ([`crate::approval`]).
+    pub needs_approval: bool,
 }
 
 impl ToolDef {
@@ -68,6 +70,7 @@ impl ToolDef {
             extensions: Extensions::new(),
             ends_turn: false,
             idempotent: false,
+            needs_approval: false,
         }
     }
 }

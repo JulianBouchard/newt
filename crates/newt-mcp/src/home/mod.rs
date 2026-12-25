@@ -89,6 +89,7 @@ impl HomeBackend {
                         McpAuth::Bearer(home.token.clone())
                     },
                     tools: None,
+                    approve: Vec::new(),
                 };
                 let connected = HomeConnection::connect(&server).await?;
                 let settings = self.declared_settings(&connected)?;

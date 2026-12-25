@@ -172,6 +172,7 @@ async fn run(
                 &Skills::new(skills, &host),
             ],
             replay: Vec::new(),
+            approved: Vec::new(),
         },
         &TurnSettings {
             model: "scripted",

@@ -32,6 +32,40 @@ By default the agent gets every tool the server lists. Some servers list a hundr
 
 Use the names the server gives them. The model never hears about the others and can't call them.
 
+## Ask before a tool runs
+
+Some tools you want the agent to have, but not to use on its own. Name those in `approve`:
+
+```json
+{
+  "name": "github",
+  "url": "https://api.githubcopilot.com/mcp/",
+  "auth_env": "GITHUB_TOKEN",
+  "tools": ["list_issues", "create_issue"],
+  "approve": ["create_issue"]
+}
+```
+
+When the agent calls `create_issue`, newt doesn't run it. Your app gets this on the [live feed](../events/#show-progress-in-your-app) instead:
+
+```json
+{ "type": "approval_needed", "name": "github__create_issue", "input": { "title": "Login is broken" }, "approval": "9f2c…" }
+```
+
+Show the person what's about to happen, with a yes and a no. On a yes, send the id back with an event:
+
+```sh
+curl localhost:7878/v1/agents/assistant/sessions/ana/events \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{ "id": "yes-1", "text": "Approved.", "policy": "queue", "meta": { "newt/approved": ["9f2c…"] } }'
+```
+
+The agent makes the call again and this time it runs, once. If it changes even one argument, newt asks again. On a no, send an event that says no.
+
+The model can't approve anything itself, because it never sees `meta`. But anyone who can set `meta` can, so fill it in on your server and don't take it from the browser. In `newt chat` you just type `/approve`.
+
+For your own tools you don't need this. They can [ask first](../tools/#slow-tools-asking-first-and-long-jobs) themselves, and word the question better. [Protocol 2.6](../protocol/#26-calls-that-wait-for-approval) has the exact rules.
+
 ## How their tools and pages are named
 
 An extra server's tools, pages and skills always live under its name:

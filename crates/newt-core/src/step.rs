@@ -96,7 +96,7 @@ pub(crate) async fn run_step<M, H: ToolHost, S, J: Journal>(
         mut end,
         end_slot,
         checkpoint,
-    } = plan_calls(tool_calls, context, replay);
+    } = plan_calls(tool_calls, context, replay, deps.sink);
 
     let Lanes {
         mut slots,

@@ -165,6 +165,7 @@ async fn turn_on(
             events: vec![Message::user_text("hello")],
             capabilities: &[&pages, &Memory, &Skills::new(&skills, &NoTools)],
             replay: Vec::new(),
+            approved: Vec::new(),
         },
         &TurnSettings {
             model: "scripted",

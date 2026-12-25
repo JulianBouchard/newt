@@ -28,6 +28,8 @@ use tokio_util::sync::CancellationToken;
 /// The tools that ran, by name, and the sessions the backend was asked for.
 #[derive(Clone, Default)]
 struct App {
+    /// Whether `order_book` waits for the person's approval.
+    asks: bool,
     ran: Arc<Mutex<Vec<String>>>,
     sessions: Arc<Mutex<Vec<String>>>,
     turn_ends: Arc<Mutex<Vec<Value>>>,
@@ -71,7 +73,10 @@ impl Backend for App {
             tools: vec![
                 tool("find_book", Retention::Ephemeral),
                 tool("look_up_price", Retention::Ephemeral),
-                tool("order_book", Retention::Durable),
+                ToolDef {
+                    needs_approval: self.asks,
+                    ..tool("order_book", Retention::Durable)
+                },
                 tool("send_message", Retention::Outward),
             ],
             context: prepared.context,
@@ -140,7 +145,10 @@ fn calls(names: &[&str]) -> Message {
 /// One turn of agent `shop` in session `ana~2`, and what the model was told.
 async fn one_turn(dry_run: Option<DryRun>) -> (App, String) {
     let store = Store::new(KvStore::new(Memory::default()));
-    let app = App::default();
+    let app = App {
+        asks: dry_run.is_some(),
+        ..App::default()
+    };
     let last = Arc::default();
     let model = Scripted {
         script: Mutex::new(VecDeque::from([
