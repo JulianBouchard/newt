@@ -116,7 +116,7 @@ fn cost(price: Prices, usage: &Usage) -> i64 {
     let dollars = price.dollars(
         usage.input_tokens,
         usage.cache_read_tokens,
-        usage.output_tokens + usage.reasoning_tokens,
+        usage.output_tokens,
     );
     (dollars * MICROS).ceil() as i64
 }

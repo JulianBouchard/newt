@@ -42,7 +42,7 @@ enum ChatMessage<'a> {
         content: &'a str,
     },
     User {
-        content: String,
+        content: UserContent<'a>,
     },
     Assistant {
         content: Option<String>,
@@ -53,6 +53,26 @@ enum ChatMessage<'a> {
         tool_call_id: &'a str,
         content: Cow<'a, str>,
     },
+}
+
+/// Text alone, or text and images.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum UserContent<'a> {
+    Text(String),
+    Parts(Vec<UserPart<'a>>),
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum UserPart<'a> {
+    Text { text: &'a str },
+    ImageUrl { image_url: ImageUrl },
+}
+
+#[derive(Serialize)]
+struct ImageUrl {
+    url: String,
 }
 
 #[derive(Serialize)]
@@ -126,9 +146,11 @@ impl<'a> Body<'a> {
 
 /// One newt message as chat messages: tool results become `tool` messages
 /// right after the assistant message that called them, and reasoning, which
-/// the protocol cannot carry back, is left out.
+/// the protocol cannot carry back, is left out. A `tool` message holds only
+/// text, so a result's images follow in a user message.
 fn push_messages<'a>(messages: &mut Vec<ChatMessage<'a>>, message: &'a Message) {
     let mut texts = Vec::new();
+    let mut images = Vec::new();
     let mut tool_calls = Vec::new();
     for part in &message.parts {
         match part {
@@ -140,16 +162,34 @@ fn push_messages<'a>(messages: &mut Vec<ChatMessage<'a>>, message: &'a Message) 
                     arguments: &call.arguments,
                 }),
             }),
-            Part::ToolResult(result) => messages.push(ChatMessage::Tool {
-                tool_call_id: &result.call_id,
-                content: crate::result_text(result),
-            }),
+            Part::ToolResult(result) => {
+                images.extend(&result.images);
+                messages.push(ChatMessage::Tool {
+                    tool_call_id: &result.call_id,
+                    content: crate::result_text(result),
+                });
+            }
+            Part::Image(image) => images.push(image),
             Part::Text { .. } | Part::Reasoning(_) => {}
         }
     }
+    if message.role == Role::User && !images.is_empty() {
+        let texts = texts.into_iter().map(|text| UserPart::Text { text });
+        let images = images.into_iter().map(|image| UserPart::ImageUrl {
+            image_url: ImageUrl {
+                url: image.data_url(),
+            },
+        });
+        messages.push(ChatMessage::User {
+            content: UserContent::Parts(images.chain(texts).collect()),
+        });
+        return;
+    }
     let text = (!texts.is_empty()).then(|| texts.join("\n\n"));
     match (message.role, text) {
-        (Role::User, Some(content)) => messages.push(ChatMessage::User { content }),
+        (Role::User, Some(content)) => messages.push(ChatMessage::User {
+            content: UserContent::Text(content),
+        }),
         (Role::User, None) => {}
         (Role::Assistant, None) if tool_calls.is_empty() => {}
         (Role::Assistant, content) => messages.push(ChatMessage::Assistant {

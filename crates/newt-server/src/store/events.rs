@@ -27,17 +27,24 @@ pub enum Priority {
 }
 
 impl InboundEvent {
-    /// A sha256 over the event's content, `text` and `meta`, with object keys
-    /// sorted so the same content always hashes the same.
+    /// What the event says. `images` is there only when it has some, so
+    /// events without any hash as they did before newt took images.
+    pub(super) fn payload(&self) -> Value {
+        let mut payload = json!({ "text": self.text, "meta": self.meta });
+        if !self.images.is_empty() {
+            payload["images"] = json!(self.images);
+        }
+        payload
+    }
+
+    /// A sha256 over the event's content, `text`, `meta` and any `images`,
+    /// with object keys sorted so the same content always hashes the same.
     #[must_use]
     pub fn content_hash(&self) -> String {
         use sha2::{Digest, Sha256};
         use std::fmt::Write as _;
         let mut canonical = String::new();
-        push_canonical(
-            &json!({ "text": self.text, "meta": self.meta }),
-            &mut canonical,
-        );
+        push_canonical(&self.payload(), &mut canonical);
         Sha256::digest(canonical.as_bytes())
             .iter()
             .fold(String::new(), |mut hex, byte| {
@@ -116,6 +123,10 @@ pub struct InboundEvent {
     #[serde(default)]
     pub priority: Priority,
     pub text: String,
+    /// Where the images that came with it are, for newt to load when its
+    /// turn starts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
     #[serde(default)]
     pub meta: Option<Value>,
 }
@@ -156,6 +167,21 @@ mod tests {
 
     fn event(body: Value) -> InboundEvent {
         serde_json::from_value(body).unwrap()
+    }
+
+    #[test]
+    fn images_count_as_content_and_an_event_without_any_hashes_as_before() {
+        let plain = event(json!({ "id": "a", "text": "hi" }));
+        assert_eq!(
+            plain.content_hash(),
+            "55c873ca8d2dffd30b5519c0fee6d7687b85fe338d8fa788724f96ab1cd80a39"
+        );
+        let hashes = [json!([]), json!(["https://a/1"]), json!(["https://a/2"])]
+            .map(|images| event(json!({ "id": "a", "text": "hi", "images": images })))
+            .map(|event| event.content_hash());
+        assert_eq!(hashes[0], plain.content_hash());
+        assert_ne!(hashes[1], hashes[0]);
+        assert_ne!(hashes[1], hashes[2]);
     }
 
     #[test]

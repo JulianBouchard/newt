@@ -7,43 +7,42 @@ use crate::store::timers::DueTimer;
 use crate::store::{AcceptError, LiveDetail};
 
 impl<B: Backend, M: Model + 'static> Runner<B, M> {
-    /// Accepts the event of every timer that is due. The timer goes only
-    /// once its event is in, and the event's id is the same each time, so a
-    /// crash in between, or another instance firing it too, adds it once.
+    /// Fires every timer that is due. Each round takes one timer of each
+    /// session, so it goes on until a round fires none.
     pub(super) async fn fire_due_timers(&self) {
-        let due = match self.inner.store.due_timers(SWEEP_LIMIT).await {
-            Ok(due) => due,
-            Err(error) => {
-                tracing::error!(%error, "sweep could not list due timers");
+        loop {
+            let due = match self.inner.store.due_timers(SWEEP_LIMIT).await {
+                Ok(due) => due,
+                Err(error) => {
+                    tracing::error!(%error, "sweep could not list due timers");
+                    return;
+                }
+            };
+            let mut fired = false;
+            for timer in due {
+                fired |= self.fire(timer).await;
+            }
+            if !fired {
                 return;
             }
-        };
-        for timer in due {
-            self.fire(timer).await;
         }
     }
 
-    async fn fire(&self, due: DueTimer) {
+    async fn fire(&self, due: DueTimer) -> bool {
         let (agent, key, id) = (due.agent.clone(), due.key.clone(), due.timer.id.clone());
         let detail = LiveDetail {
             meta: self.inner.live_meta.contains(&agent),
             text: self.inner.live_stream.contains(&agent),
         };
-        let accepted = self
-            .inner
-            .store
-            .accept_event(&agent, &key, &due.timer.event(), detail)
-            .await;
-        match accepted {
-            Ok(accepted) => {
+        match self.inner.store.fire_timer(due, detail).await {
+            Ok(Some(accepted)) => {
                 if !accepted.duplicate {
                     self.inner.metrics.count(Counter::EventsAccepted);
                     tracing::info!(agent, key, timer = id, "timer went off");
                 }
-                if let Err(error) = self.inner.store.timer_fired(due).await {
-                    tracing::error!(%error, agent, key, timer = id, "could not delete a timer that went off; the next sweep tries again");
-                }
+                return true;
             }
+            Ok(None) => {}
             Err(AcceptError::Full { .. }) => {
                 tracing::warn!(
                     agent,
@@ -53,8 +52,9 @@ impl<B: Backend, M: Model + 'static> Runner<B, M> {
                 );
             }
             Err(error) => {
-                tracing::error!(%error, agent, key, timer = id, "could not accept a timer's event; the next sweep tries again");
+                tracing::error!(%error, agent, key, timer = id, "could not fire a timer; the next sweep tries again");
             }
         }
+        false
     }
 }

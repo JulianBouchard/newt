@@ -1,6 +1,6 @@
 //! What of a finished turn becomes the session's history. The turn hands
 //! its messages to a [`HistoryPolicy`], after taking out what never belongs
-//! in history (harness notes, reasoning), and checks what the policy gives
+//! in history (harness notes, reasoning, images), and checks what the policy gives
 //! back: every tool call kept with its result, and every result with its
 //! call.
 
@@ -104,17 +104,8 @@ pub(crate) fn committed_messages(
         .into_iter()
         .enumerate()
         .filter(|(index, _)| !rules.harness_notes.contains(index))
-        .filter_map(|(_, message)| {
-            let parts: Vec<Part> = message
-                .parts
-                .into_iter()
-                .filter(|part| !matches!(part, Part::Reasoning(_)))
-                .collect();
-            (!parts.is_empty()).then_some(Message {
-                role: message.role,
-                parts,
-            })
-        })
+        .map(|(_, message)| message.to_record())
+        .filter(|message| !message.parts.is_empty())
         .collect();
     let committed = policy.commit(TurnRecord {
         messages,
@@ -169,6 +160,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::image::Image;
     use crate::message::{Reasoning, Role, ToolCall};
 
     fn call(id: &str, name: &str) -> Part {
@@ -184,6 +176,7 @@ mod tests {
             call_id: id.into(),
             content: content.into(),
             is_error: false,
+            images: Vec::new(),
         })
     }
 
@@ -315,6 +308,7 @@ mod tests {
                 call_id: "x".into(),
                 content: long,
                 is_error: false,
+                images: Vec::new(),
             },
             &HashMap::new(),
         );
@@ -323,5 +317,48 @@ mod tests {
             UNSUMMARIZED_RESULT_LIMIT + 1
         );
         assert!(compacted.content.ends_with('…'));
+    }
+
+    #[test]
+    fn an_image_leaves_a_marker_in_history() {
+        let image = Image::new(b"GIF89a").unwrap();
+        let scratch = vec![
+            Message {
+                role: Role::User,
+                parts: vec![
+                    Part::Image(image.clone()),
+                    Part::Image(image.clone()),
+                    Part::text("Which one?"),
+                ],
+            },
+            Message {
+                role: Role::Assistant,
+                parts: vec![call("c1", "crop")],
+            },
+            Message {
+                role: Role::User,
+                parts: vec![Part::ToolResult(ToolResult {
+                    call_id: "c1".into(),
+                    content: "[image]".into(),
+                    is_error: false,
+                    images: vec![image],
+                })],
+            },
+        ];
+        let committed = committed_messages(
+            &KeepAllToolCalls,
+            scratch,
+            &CommitRules {
+                retention: &HashMap::new(),
+                summaries: &HashMap::new(),
+                harness_notes: &HashSet::new(),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            committed[0],
+            Message::user_text("[image]\n[image]\nWhich one?")
+        );
+        assert_eq!(committed[2].parts, [result("c1", "[image]")]);
     }
 }

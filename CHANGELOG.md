@@ -18,8 +18,12 @@ Make the newt that fits: `newt loadout` and the [Customize page](https://newt.ju
 - **redb in the released binaries and the image**, so `[database] redb` needs no build of your own. sled still does: `newt build --features sled`, which no longer needs a mod.
 
 - **Timers: an event that arrives later.** `POST .../timers` takes an event with a `due_at`, and newt puts it in the session's inbox when it is time: once, also across crashes and several instances, and after a downtime as soon as newt is back. The same `id` replaces a timer; `GET` lists them and `DELETE` cancels one. With `[agents.<name>] timers = true` the agent gets `set_timer` and `cancel_timer` and can wake its own session, and its turns open with the time. Timers go off once; there are no repeating ones. Migration `0012` adds the `session_timers` table.
-  - **Library users:** `Storage::{set_timer, timers, delete_timer, due_timers, timer_fired}`, which a store in a mod now has to implement (the storage contract covers them); `RunnerBuilder::{timers, live_meta}`; `newt_capabilities::timers`.
+  - **Library users:** `Storage::{set_timer, timers, delete_timer, due_timers, fire_timer}`, which a store in a mod now has to implement (the storage contract covers them); `RunnerBuilder::{timers, live_meta}`; `newt_capabilities::timers`.
 
+- **Images.** An event takes `images`, up to ten URLs of pictures that came with it. newt loads them when the turn starts and the model sees them, over all three provider protocols. So does an `image` block in a tool's result, which used to be only the word `[image]`. Both last for the turn; history keeps `[image]`, so a picture is paid for once and a signed URL may expire. An image that does not load, does not fit or that the provider refuses is told to the model and does not fail the turn. newt loads images from public addresses only, unless `[runner] private_image_urls` is on. `POST .../chat` takes the AI SDK's uploaded image files.
+  - **Library users:** `Part::Image`, `ToolResult::images`, `ToolOutput::images`, `InboundEvent::images`, `PendingEvent::images` and `newt_core::image`. A `match` on `Part` needs the new arm, and a store of your own keeps an event's `images`.
+- **Pick an extra server's tools.** `tools` on a server in `servers` names the only ones the agent gets, so a server with a hundred tools does not fill the prompt, or bring one the agent should not have.
+  - **Library users:** `McpServer::tools` and `AddedServer::tools`.
 - **A daily budget for each session.** `[agents.<name>] max_dollars_per_day` stops one runaway conversation from spending without end. A session past it answers events with 429 `budget_reached` until midnight UTC, and its waiting events, retries and timers wait too. It counts from the new `price` of each `[models.<alias>]`, and `GET .../sessions/{key}` says `spent_today`. Migration `0013` adds two columns to `sessions`.
   - **Library users:** `newt_server::budget::Budgets`, given to `RunnerBuilder::budgets` and `AppState::budgets`. A store of your own implements `add_spend`, `spent` and `release_for`.
 - **`newt eval`: checks on real conversations.** A file of cases, each a turn of a real session (or a new message after it) and what must hold: tools it calls or must not call, words it says or must not say, over as many runs as you like. Every run gets its own copy of the session, deleted afterwards, and a failed case is a failed command, for CI.
@@ -39,6 +43,11 @@ Make the newt that fits: `newt loadout` and the [Customize page](https://newt.ju
 - **Request bodies are written straight from the prompt.** newt copied every message into a JSON tree first, and once more for each fingerprint. The JSON is the same but for the order of its keys; the fingerprints are the same.
 - **A compaction reuses the cached prompt of an agent with `require_end_turn`.** It described `end_turn` differently than the turns before it, so the provider read the whole prompt again.
 - **Forking a session no longer holds up its turns** on Postgres while a long history is copied.
+
+### Fixed
+
+- **A crash no longer loses the results of calls that had finished.** newt journaled a step's tool results when its slowest call was done. A crash before that told the agent the finished writes may or may not have happened. Now each result is journaled as it arrives.
+- **The daily cache report counts OpenAI's reasoning tokens once.** They are part of the output tokens already.
 
 ## [2.8.0] - 2026-12-21
 

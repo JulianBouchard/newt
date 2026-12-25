@@ -199,6 +199,7 @@ async fn work_that_reaches_a_spent_session_another_way_waits() {
     newt.turn("capped/ana", "e1").await;
     newt.turn("capped/ana", "e2").await;
     let timer = Timer {
+        images: Vec::new(),
         id: "later".to_owned(),
         due_at: OffsetDateTime::UNIX_EPOCH,
         kind: InboundKind::default(),

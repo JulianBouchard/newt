@@ -214,7 +214,7 @@ async fn accept_event(
     event: &InboundEvent,
 ) -> Result<Accepted, ApiError> {
     input::id(&event.id, "event id must be 1 to 200 bytes")?;
-    input::event_content(&event.text, event.meta.as_ref())?;
+    input::event_content(&event.text, &event.images, event.meta.as_ref())?;
     let started = std::time::Instant::now();
     if let Some(wait) = state.budgets.wait(&state.store, agent, key).await? {
         state.metrics.count(Counter::EventsLimited);

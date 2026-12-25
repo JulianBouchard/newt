@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::ui_stream::UiStream;
-use super::{ApiError, AppState, KEEP_ALIVE, LiveFeed, accept_event, authorize};
+use super::{ApiError, AppState, KEEP_ALIVE, LiveFeed, accept_event, authorize, input};
 use crate::live::Channel;
 use crate::store::{InboundEvent, InboundKind, Policy, Priority, live_topic};
 
@@ -39,6 +39,18 @@ struct UiPart {
     kind: String,
     #[serde(default)]
     text: String,
+    #[serde(default, rename = "mediaType")]
+    media_type: String,
+    #[serde(default)]
+    url: String,
+}
+
+impl UiPart {
+    /// An attached image newt can load. The AI SDK puts a file the browser
+    /// has not uploaded in the URL itself; an event is not the place for one.
+    fn is_image(&self) -> bool {
+        self.kind == "file" && self.media_type.starts_with("image/") && input::is_http(&self.url)
+    }
 }
 
 fn last_user_event(body: &[u8]) -> Result<InboundEvent, ApiError> {
@@ -50,8 +62,8 @@ fn last_user_event(body: &[u8]) -> Result<InboundEvent, ApiError> {
         .rev()
         .find(|message| message.role == "user")
         .ok_or(ApiError::Invalid("the chat has no user message"))?;
-    let text: Vec<String> = message
-        .parts
+    let (images, rest): (Vec<_>, Vec<_>) = message.parts.into_iter().partition(UiPart::is_image);
+    let text: Vec<String> = rest
         .into_iter()
         .filter(|part| part.kind == "text")
         .map(|part| part.text)
@@ -62,6 +74,7 @@ fn last_user_event(body: &[u8]) -> Result<InboundEvent, ApiError> {
         policy: Policy::default(),
         priority: Priority::default(),
         text: text.join("\n\n"),
+        images: images.into_iter().map(|part| part.url).collect(),
         meta: None,
     })
 }
@@ -180,5 +193,29 @@ mod tests {
     fn a_chat_without_a_user_message_is_refused() {
         let body = br#"{"messages":[{"id":"a1","role":"assistant","parts":[]}]}"#;
         assert!(last_user_event(body).is_err());
+    }
+
+    #[test]
+    fn an_uploaded_image_comes_with_the_message_and_other_files_do_not() {
+        let file = |kind: &str, url: &str| serde_json::json!({ "type": "file", "mediaType": kind, "url": url });
+        let body = serde_json::json!({ "messages": [{
+            "id": "m1",
+            "role": "user",
+            "parts": [
+                file("image/png", "https://files.test/1.png"),
+                file("image/png", "data:image/png;base64,iVBORw=="),
+                file("application/pdf", "https://files.test/2.pdf"),
+                { "type": "text", "text": "Look" },
+            ],
+        }] });
+        let event = last_user_event(body.to_string().as_bytes()).ok();
+        let said = event.map(|event| (event.text, event.images));
+        assert_eq!(
+            said,
+            Some((
+                "Look".to_owned(),
+                vec!["https://files.test/1.png".to_owned()]
+            ))
+        );
     }
 }

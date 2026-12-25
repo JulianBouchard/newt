@@ -26,6 +26,7 @@ fn json_value() -> impl Strategy<Value = Value> {
 
 fn event(text: &str, meta: Option<Value>) -> InboundEvent {
     InboundEvent {
+        images: Vec::new(),
         id: "id".to_owned(),
         kind: InboundKind::Message,
         policy: Policy::Steer,

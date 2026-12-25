@@ -164,6 +164,7 @@ impl Newt {
                 reserved_interactive: config.runner.reserved_interactive(),
                 max_waiting: config.runner.max_waiting(),
                 cache_key_buckets: config.runner.cache_key_buckets,
+                private_image_urls: config.runner.private_image_urls,
                 retention: config.retention.retention(),
                 journal: config.database.durability != Some(newt_server::store::Durability::Glass),
                 ..RunnerConfig::default()

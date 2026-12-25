@@ -284,10 +284,11 @@ async fn run_case(
         .map(|run| async move {
             let session = start.session(agent, &format!("{id}-{run}"));
             let ran = run_once(client, start, &session).await;
-            let deleted = client.delete(&session).await;
-            let problems = case.problems(&ran?);
-            deleted?;
-            Ok(problems)
+            match (ran, client.discard(&session).await) {
+                (Ok(ran), Ok(())) => Ok(case.problems(&ran)),
+                (Err(error), Err(kept)) => Err(error.context(format!("{kept:#}"))),
+                (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),
+            }
         })
         .buffered(AT_ONCE)
         .collect()

@@ -76,6 +76,7 @@ pub(crate) fn clean_message(mut message: Message) -> Message {
                 clean(call_id);
                 clean(content);
             }
+            Part::Image(_) => {}
             Part::Reasoning(Reasoning::AnthropicThinking {
                 thinking,
                 signature,

@@ -59,6 +59,10 @@ pub struct Runner {
     /// its events dead-lettered; newt's default when unset.
     #[serde(default)]
     pub give_up_after: Option<i32>,
+    /// Whether an event's images may come from addresses inside newt's own
+    /// network.
+    #[serde(default)]
+    pub private_image_urls: bool,
 }
 
 impl Runner {
@@ -85,6 +89,7 @@ impl Default for Runner {
             max_waiting: None,
             cache_key_buckets: default_cache_key_buckets(),
             give_up_after: None,
+            private_image_urls: false,
         }
     }
 }

@@ -79,6 +79,7 @@ fn reply_and_end(text: &str) -> Message {
 
 fn fast() -> RunnerConfig {
     RunnerConfig {
+        private_image_urls: false,
         lease_ttl: Duration::from_secs(1),
         sweep_every: Duration::from_millis(50),
         shutdown_grace: Duration::from_secs(1),

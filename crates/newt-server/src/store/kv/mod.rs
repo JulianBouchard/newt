@@ -649,9 +649,13 @@ impl Storage for KvStore {
         })
     }
 
-    fn timer_fired(&self, fired: DueTimer) -> Owned<()> {
+    fn fire_timer(
+        &self,
+        due: DueTimer,
+        detail: LiveDetail,
+    ) -> Owned<Option<Accepted>, AcceptError> {
         let store = self.clone();
-        Box::pin(async move { store.timer_fired(fired).await })
+        Box::pin(async move { store.fire_timer(due, detail).await })
     }
 
     fn set_notes(&self, lease: &Lease, notes: Notes) -> Owned<(), CommitError> {

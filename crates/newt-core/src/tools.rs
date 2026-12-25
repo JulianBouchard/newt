@@ -5,6 +5,7 @@ use std::future::Future;
 
 use serde::{Deserialize, Serialize};
 
+use crate::image::Image;
 use crate::message::ToolCall;
 use crate::prompt::ToolSpec;
 
@@ -76,6 +77,10 @@ pub struct ToolOutput {
     pub content: String,
     pub is_error: bool,
     pub summary: Option<String>,
+    /// Images the model sees with `content`, for this turn only. Each is an
+    /// `[image]` in `content`, which is all that history can keep.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<Image>,
     /// Overrides the tool's [`ToolDef::ends_turn`] for this one call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ends_turn: Option<bool>,

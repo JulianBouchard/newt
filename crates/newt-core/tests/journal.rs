@@ -73,12 +73,19 @@ impl ToolHost for Host {
         if let (Some(id), Some(progress)) = (self.runs_as, &context.progress) {
             progress.task(id);
         }
-        std::future::ready(ToolOutput {
+        let output = ToolOutput {
             content: "{}".into(),
             is_error: false,
             summary: Some(format!("{} done", call.name)),
             ..ToolOutput::default()
-        })
+        };
+        let slow = call.arguments["text"] == "slow";
+        async move {
+            if slow {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            output
+        }
     }
 }
 
@@ -240,6 +247,24 @@ async fn a_turn_waits_for_the_journal_once_per_step_that_writes_and_before_each_
     );
     assert_eq!(journal.waits.load(Ordering::Relaxed), 1);
     assert_eq!(journal.flushes.load(Ordering::Relaxed), 1);
+}
+
+#[tokio::test]
+async fn an_output_is_journaled_while_a_slower_call_still_runs() {
+    let mut script = script();
+    script[0].parts = vec![
+        call("w1", "save_note", json!({ "text": "slow" })),
+        call("w2", "save_note", json!({ "text": "fast" })),
+    ];
+    let model = Scripted {
+        script: Mutex::new(script.into()),
+        calls: AtomicUsize::new(0),
+    };
+    let journal = Recorder::default();
+    run(&model, &Host::default(), &journal, Vec::new()).await;
+
+    let kinds: Vec<String> = journal.entries.lock().unwrap().iter().map(kind).collect();
+    assert_eq!(kinds[..3], ["model:0", "output:w2", "output:w1"]);
 }
 
 #[tokio::test]

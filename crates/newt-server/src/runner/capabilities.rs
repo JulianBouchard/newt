@@ -120,11 +120,12 @@ impl NotesStore for LeasedSession {
 }
 
 /// The timer tools over the leased session.
-pub(crate) fn timers(store: &Store, lease: &Lease) -> Box<dyn Capability> {
-    Box::new(Timers::new(LeasedSession {
+pub(crate) fn timers(store: &Store, lease: &Lease, turn: &str) -> Box<dyn Capability> {
+    let session = LeasedSession {
         store: store.clone(),
         lease: lease.clone(),
-    }))
+    };
+    Box::new(Timers::new(session, turn.to_owned()))
 }
 
 /// Sets the agent's timers apart from the application's: the agent sees and
@@ -148,6 +149,7 @@ impl TimerStore for LeasedSession {
 
     fn set(&self, timer: AgentTimer) -> BoxFuture<'_, Result<(), String>> {
         let timer = Timer {
+            images: Vec::new(),
             id: format!("{AGENT_TIMER}{}", timer.id),
             due_at: timer.due_at,
             kind: InboundKind::Signal,

@@ -20,7 +20,7 @@ mod finish;
 mod outward;
 mod plan;
 
-use calls::{call_context, record_output, timed_call, timed_capability};
+use calls::{call_context, timed_call, timed_capability};
 pub(crate) use early::start_early;
 use early::{take_early, take_early_capability};
 use finish::{after_step, ended_by_tool, finish_step};
@@ -136,20 +136,18 @@ pub(crate) async fn run_step<M, H: ToolHost, S, J: Journal>(
         .collect();
     let own: Vec<_> = capability
         .iter()
-        .map(|&(slot, index)| timed_capability(context.capabilities[index], &tool_calls[slot]))
+        .map(|&(slot, index)| {
+            timed_capability(context.capabilities[index], &tool_calls[slot], journal)
+        })
         .collect();
     let (own_outputs, outputs): (Vec<Timed>, Vec<Timed>) = futures_util::join!(
         join_all(own),
         stream::iter(calls).buffered(TOOL_CONCURRENCY).collect()
     );
-    for (&(slot, index), output) in capability.iter().zip(own_outputs) {
-        if context.capabilities[index].journals() {
-            record_output(journal, &tool_calls[slot], &output.0);
-        }
+    for (&(slot, _), output) in capability.iter().zip(own_outputs) {
         slots[slot] = Some(output);
     }
     for (&slot, output) in concurrent.iter().zip(outputs) {
-        record_output(journal, &tool_calls[slot], &output.0);
         slots[slot] = Some(output);
     }
 

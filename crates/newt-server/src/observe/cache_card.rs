@@ -188,7 +188,7 @@ impl Totals {
         self.calls += 1;
         self.input += usage.input_tokens;
         self.cached += usage.cache_read_tokens;
-        self.output += usage.output_tokens + usage.reasoning_tokens;
+        self.output += usage.output_tokens;
     }
 
     #[expect(

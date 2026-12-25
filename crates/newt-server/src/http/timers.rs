@@ -26,7 +26,7 @@ pub(super) async fn set(
         return Err(ApiError::Invalid("a timer id must contain no slash"));
     }
     input::id(&timer.id, "timer id must be 1 to 200 bytes")?;
-    input::event_content(&timer.text, timer.meta.as_ref())?;
+    input::event_content(&timer.text, &timer.images, timer.meta.as_ref())?;
     state.store.set_timer(&agent, &key, timer.clone()).await?;
     Ok(Json(timer).into_response())
 }

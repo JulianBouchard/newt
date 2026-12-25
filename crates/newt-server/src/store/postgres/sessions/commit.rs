@@ -153,6 +153,7 @@ pub(super) type PendingRow = (
     String,
     Option<String>,
     Option<Json<Value>>,
+    Option<Json<Vec<String>>>,
 );
 
 pub(in crate::store::postgres) async fn pending_events_on(
@@ -160,7 +161,8 @@ pub(in crate::store::postgres) async fn pending_events_on(
     lease: &Lease,
 ) -> Result<Vec<PendingEvent>, sqlx::Error> {
     let rows: Vec<PendingRow> = sqlx::query_as(
-        "select id, event_id, priority, policy, payload->>'text', payload->'meta' from inbox \
+        "select id, event_id, priority, policy, payload->>'text', payload->'meta', payload->'images' \
+         from inbox \
          where agent = $1 and key = $2 and consumed_at is null order by id",
     )
     .bind(&lease.agent)
@@ -170,12 +172,13 @@ pub(in crate::store::postgres) async fn pending_events_on(
     Ok(rows
         .into_iter()
         .map(
-            |(inbox_id, event_id, priority, policy, text, meta)| PendingEvent {
+            |(inbox_id, event_id, priority, policy, text, meta, images)| PendingEvent {
                 inbox_id,
                 event_id,
                 interactive: priority == 0,
                 steer: policy == "steer",
                 text: text.unwrap_or_default(),
+                images: images.map(|Json(images)| images).unwrap_or_default(),
                 meta: meta.map(|Json(meta)| meta).filter(|meta| !meta.is_null()),
             },
         )

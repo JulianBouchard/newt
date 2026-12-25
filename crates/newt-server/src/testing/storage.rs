@@ -21,7 +21,7 @@ use crate::store::fork::{Fork, ForkError};
 use crate::store::retention::{Deleted, Retention};
 use crate::store::timers::{DueTimer, MAX_TIMERS, SetTimerError, Timer};
 use crate::store::turn_start::NextTurn;
-use crate::store::{AcceptError, InboundEvent, LiveDetail, Notified, Store};
+use crate::store::{AcceptError, Accepted, InboundEvent, LiveDetail, Notified, Store};
 use newt_core::checkpoint::Checkpoint;
 use newt_core::journal::JournalEntry;
 use newt_core::message::Message;
@@ -71,6 +71,7 @@ macro_rules! __storage_scenarios {
     ($mode:tt) => {
         $crate::__storage_tests!($mode
             accepting_creates_the_session_with_a_received_frame,
+            an_events_images_reach_its_turn,
             a_repeated_event_is_a_duplicate_and_changed_content_a_conflict,
             the_received_frame_carries_meta_and_text_only_when_asked,
             a_full_inbox_refuses_new_events_but_not_duplicates,
@@ -85,7 +86,8 @@ macro_rules! __storage_scenarios {
             compaction_writes_a_checkpoint_the_history_starts_from,
             notes_are_written_under_the_lease_and_follow_forks_and_deletes,
             timers_are_replaced_by_id_listed_soonest_first_and_capped,
-            a_due_timer_stays_until_its_event_is_accepted,
+            a_due_timer_leaves_with_its_event_or_not_at_all,
+            a_timer_waits_for_room_in_the_inbox,
             each_session_offers_one_due_timer_at_a_time,
             spending_adds_up_within_a_day,
             a_failed_compaction_backs_off,
@@ -252,6 +254,25 @@ pub async fn accepting_creates_the_session_with_a_received_frame(make: Make) {
         2
     );
     assert_eq!(store.received_seq(A, "k", "e2").await.unwrap(), Some(2));
+}
+
+pub async fn an_events_images_reach_its_turn(make: Make) {
+    let store = store(make);
+    let images = json!({ "images": ["https://a.test/1.png", "https://a.test/2.png"] });
+    for event in [with("e1", &images), event("e2", "no image")] {
+        store
+            .accept_event(A, "k", &event, LiveDetail::default())
+            .await
+            .unwrap();
+    }
+    let lease = claim(&store, "k", "one").await;
+    let waiting = store.pending_events(&lease).await.unwrap();
+    assert_eq!(json!(waiting[0].images), images["images"]);
+    assert_eq!(waiting[1].images, NONE);
+    let NextTurn::Fresh { events, .. } = store.next_turn_or_release(&lease).await.unwrap() else {
+        unreachable!("two events wait");
+    };
+    assert_eq!(events, waiting);
 }
 
 pub async fn a_repeated_event_is_a_duplicate_and_changed_content_a_conflict(make: Make) {
@@ -710,6 +731,15 @@ const NONE: [&str; 0] = [];
 const LONG_AGO: &str = "2026-01-01T09:00:00Z";
 const FAR_AHEAD: &str = "2199-01-01T09:00:00Z";
 
+async fn fire(store: &Store, due: &DueTimer) -> Result<Option<Accepted>, AcceptError> {
+    store.fire_timer(due.clone(), LiveDetail::default()).await
+}
+
+async fn pending(store: &Store, key: &str) -> i64 {
+    let status = store.session_status(A, key).await.unwrap();
+    status.map_or(0, |status| status.pending_events)
+}
+
 async fn timer_ids(store: &Store, key: &str) -> Vec<String> {
     let timers = store.timers(A, key).await.unwrap();
     timers.into_iter().map(|timer| timer.id).collect()
@@ -757,7 +787,7 @@ pub async fn timers_are_replaced_by_id_listed_soonest_first_and_capped(make: Mak
         .unwrap();
 }
 
-pub async fn a_due_timer_stays_until_its_event_is_accepted(make: Make) {
+pub async fn a_due_timer_leaves_with_its_event_or_not_at_all(make: Make) {
     let store = store(make);
     let first = timer("check", LONG_AGO);
     store.set_timer(A, "k", first.clone()).await.unwrap();
@@ -777,13 +807,41 @@ pub async fn a_due_timer_stays_until_its_event_is_accepted(make: Make) {
 
     let again = timer("check", FAR_AHEAD);
     store.set_timer(A, "k", again.clone()).await.unwrap();
-    store.timer_fired(due.clone()).await.unwrap();
+    assert_eq!(fire(&store, &due).await.unwrap(), None);
     assert_eq!(store.timers(A, "k").await.unwrap(), [again]);
+    assert_eq!(pending(&store, "k").await, 0);
 
     store.set_timer(A, "k", first).await.unwrap();
-    store.timer_fired(due).await.unwrap();
-    assert_eq!(store.due_timers(10).await.unwrap(), []);
+    assert!(!fire(&store, &due).await.unwrap().unwrap().duplicate);
     assert_eq!(timer_ids(&store, "k").await, NONE);
+    assert_eq!(pending(&store, "k").await, 1);
+    assert_eq!(fire(&store, &due).await.unwrap(), None);
+
+    assert_eq!(
+        store.delete_session(A, "k").await.unwrap(),
+        Deleted::Deleted
+    );
+    assert_eq!(fire(&store, &due).await.unwrap(), None);
+    assert!(store.session_status(A, "k").await.unwrap().is_none());
+}
+
+pub async fn a_timer_waits_for_room_in_the_inbox(make: Make) {
+    let store = store(make);
+    let check = timer("check", LONG_AGO);
+    store.set_timer(A, "k", check.clone()).await.unwrap();
+    for number in 0..100 {
+        accept(&store, "k", &format!("e{number}")).await;
+    }
+    let due = DueTimer {
+        agent: A.to_owned(),
+        key: "k".to_owned(),
+        timer: check.clone(),
+    };
+    assert!(matches!(
+        fire(&store, &due).await,
+        Err(AcceptError::Full { .. })
+    ));
+    assert_eq!(store.timers(A, "k").await.unwrap(), [check]);
 }
 
 pub async fn spending_adds_up_within_a_day(make: Make) {

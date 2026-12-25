@@ -1,9 +1,24 @@
-use sqlx::PgPool;
 use sqlx::types::Json;
+use sqlx::{PgConnection, PgPool};
 
+use super::PgStore;
 use crate::sessions::Owned;
-use crate::store::StoreError;
 use crate::store::timers::{DueTimer, MAX_TIMERS, SetTimerError, Timer};
+use crate::store::{AcceptError, Accepted, LiveDetail, StoreError};
+
+/// The lock accepting an event takes, until the transaction ends.
+async fn lock_session(
+    connection: &mut PgConnection,
+    agent: &str,
+    key: &str,
+) -> Result<(), StoreError> {
+    sqlx::query("select newt_locked_pending_events($1, $2)")
+        .bind(agent)
+        .bind(key)
+        .execute(connection)
+        .await?;
+    Ok(())
+}
 
 pub(super) fn set_timer(
     pool: PgPool,
@@ -13,6 +28,7 @@ pub(super) fn set_timer(
 ) -> Owned<(), SetTimerError> {
     Box::pin(async move {
         let mut tx = pool.begin().await.map_err(StoreError::from)?;
+        lock_session(&mut tx, &agent, &key).await?;
         sqlx::query("insert into sessions (agent, key) values ($1, $2) on conflict do nothing")
             .bind(&agent)
             .bind(&key)
@@ -89,18 +105,35 @@ pub(super) fn due_timers(pool: PgPool, limit: i64) -> Owned<Vec<DueTimer>> {
     })
 }
 
-pub(super) fn timer_fired(pool: PgPool, fired: DueTimer) -> Owned<()> {
-    Box::pin(async move {
-        sqlx::query(
-            "delete from session_timers \
-             where agent = $1 and key = $2 and id = $3 and timer = $4",
+impl PgStore {
+    pub(super) async fn fire(
+        &self,
+        due: DueTimer,
+        detail: LiveDetail,
+    ) -> Result<Option<Accepted>, AcceptError> {
+        let mut tx = self.pool.begin().await?;
+        lock_session(&mut tx, &due.agent, &due.key).await?;
+        let deleted = sqlx::query(
+            "with session as (select 1 from sessions where agent = $1 and key = $2 \
+               for no key update) \
+             delete from session_timers \
+             where agent = $1 and key = $2 and id = $3 and timer = $4 \
+               and exists (select 1 from session)",
         )
-        .bind(&fired.agent)
-        .bind(&fired.key)
-        .bind(&fired.timer.id)
-        .bind(Json(&fired.timer))
-        .execute(&pool)
+        .bind(&due.agent)
+        .bind(&due.key)
+        .bind(&due.timer.id)
+        .bind(Json(&due.timer))
+        .execute(&mut *tx)
         .await?;
-        Ok(())
-    })
+        if deleted.rows_affected() == 0 {
+            return Ok(None);
+        }
+        let event = due.timer.event();
+        let accepted = self
+            .accept_on(&mut tx, &due.agent, &due.key, &event, detail)
+            .await?;
+        tx.commit().await?;
+        Ok(Some(accepted))
+    }
 }

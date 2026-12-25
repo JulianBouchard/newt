@@ -14,7 +14,16 @@ use crate::store::StoreError;
 use crate::store::journal::{JournalRow, open_turn_from};
 use crate::store::turn_start::{Begun, NextTurn};
 
-type InboxRow = (i64, String, i16, String, Option<String>, bool, Value);
+type InboxRow = (
+    i64,
+    String,
+    i16,
+    String,
+    Option<String>,
+    bool,
+    Value,
+    Option<Vec<String>>,
+);
 
 type NextRow = (
     bool,
@@ -44,7 +53,7 @@ const NEXT_OR_RELEASE: &str = "with released as ( \
            order by j.turn_id, j.seq) \
          from turn_journal j where j.agent = $1 and j.key = $2), '[]'::jsonb), \
        coalesce((select jsonb_agg(jsonb_build_array(i.id, i.event_id, i.priority, i.policy, \
-             i.payload->>'text', i.consumed_at is null, i.payload->'meta') order by i.id) \
+             i.payload->>'text', i.consumed_at is null, i.payload->'meta', i.payload->'images') order by i.id) \
          from inbox i where i.agent = $1 and i.key = $2 \
            and (i.consumed_at is null or i.id in ( \
              select (jsonb_array_elements_text(s.payload->'inbox_ids'))::bigint \
@@ -72,13 +81,14 @@ fn next_turn_from(
     state: Option<Value>,
 ) -> Result<NextTurn, StoreError> {
     let events = inbox.into_iter().map(
-        |(inbox_id, event_id, priority, policy, text, pending, meta)| {
+        |(inbox_id, event_id, priority, policy, text, pending, meta, images)| {
             let event = PendingEvent {
                 inbox_id,
                 event_id,
                 interactive: priority == 0,
                 steer: policy == "steer",
                 text: text.unwrap_or_default(),
+                images: images.unwrap_or_default(),
                 meta: Some(meta).filter(|meta| !meta.is_null()),
             };
             (event, pending)
@@ -232,6 +242,7 @@ mod tests {
             Some(format!("text {id}")),
             pending,
             json!({ "source": id }),
+            None,
         )
     }
 

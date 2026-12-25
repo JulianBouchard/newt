@@ -1383,6 +1383,7 @@ dependencies = [
 name = "newt-core"
 version = "2.9.0"
 dependencies = [
+ "base64 0.23.1",
  "futures-util",
  "newt-capabilities",
  "proptest",

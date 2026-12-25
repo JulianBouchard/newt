@@ -3,15 +3,16 @@ use std::future::Future;
 use std::sync::{Arc, Mutex};
 
 use crate::live::Watch;
+use crate::runner::images::Images;
 use crate::sessions::{Lease, PendingEvent};
 use crate::store::Store;
-use newt_core::message::Message;
 use newt_core::steering::{Steered, Steering};
 
 #[derive(Debug)]
 struct State {
     store: Store,
     lease: Lease,
+    images: Images,
     seen: Mutex<HashSet<i64>>,
     inbox: tokio::sync::Mutex<Watch>,
     changes: Mutex<InboxChanges>,
@@ -34,6 +35,7 @@ impl SessionSteering {
     pub fn new(
         store: Store,
         lease: Lease,
+        images: Images,
         already_in_turn: impl IntoIterator<Item = i64>,
         inbox: Watch,
         changes: Watch,
@@ -42,6 +44,7 @@ impl SessionSteering {
             state: Arc::new(State {
                 store,
                 lease,
+                images,
                 seen: Mutex::new(already_in_turn.into_iter().collect()),
                 inbox: tokio::sync::Mutex::new(inbox),
                 changes: Mutex::new(InboxChanges {
@@ -79,6 +82,15 @@ impl State {
             .collect()
     }
 
+    fn not_yet_taken(&self, mut events: Vec<PendingEvent>) -> Vec<PendingEvent> {
+        let mut seen = match self.seen.lock() {
+            Ok(seen) => seen,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        events.retain(|event| seen.insert(event.inbox_id));
+        events
+    }
+
     async fn has_unseen_steer(&self) -> bool {
         match self.store.pending_events(&self.lease).await {
             Ok(pending) => !self.unseen_steers(pending).is_empty(),
@@ -106,16 +118,13 @@ impl Steering for SessionSteering {
                 }
             };
             let fresh = state.unseen_steers(pending);
-            let mut seen = match state.seen.lock() {
-                Ok(seen) => seen,
-                Err(poisoned) => poisoned.into_inner(),
-            };
-            fresh
-                .into_iter()
-                .filter(|event| seen.insert(event.inbox_id))
-                .map(|event| Steered {
+            let new = state.not_yet_taken(fresh);
+            let messages = state.images.messages(&new).await;
+            new.iter()
+                .zip(messages)
+                .map(|(event, message)| Steered {
                     id: event.inbox_id.to_string(),
-                    message: Message::user_text(event.text),
+                    message,
                 })
                 .collect()
         }

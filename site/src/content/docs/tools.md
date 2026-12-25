@@ -74,7 +74,9 @@ Servers with the `newt` extension get all of these in `params._meta`. Plain MCP 
 
 ## What a result can send back
 
-Only results from servers with the `newt` extension, in the result's `_meta`:
+Text, and pictures. If your tool returns an MCP `image` block, the model sees the picture for the rest of the turn. History only keeps `[image]`, same as for [a picture someone sends](../events/#send-a-picture).
+
+There's more a result can carry, in its `_meta`. This only works for servers with the `newt` extension:
 
 | Field | What it does |
 |---|---|

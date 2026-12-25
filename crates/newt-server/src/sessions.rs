@@ -29,6 +29,8 @@ pub struct PendingEvent {
     pub interactive: bool,
     pub steer: bool,
     pub text: String,
+    /// The URLs of its images.
+    pub images: Vec<String>,
     pub meta: Option<Value>,
 }
 

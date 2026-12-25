@@ -6,7 +6,7 @@ use super::state::TurnState;
 use super::{TurnContext, TurnDeps, TurnError};
 use crate::event::{Event, EventKind};
 use crate::journal::{Journal, JournalEntry, Replay};
-use crate::message::{Message, Part};
+use crate::message::Message;
 use crate::prompt::ModelRequest;
 use crate::provider::{CallTiming, Model, ModelResponse, StreamEvent};
 use crate::steering::Steering;
@@ -194,7 +194,7 @@ fn call_outcome(
                 stop: response.stop.clone(),
                 response_id: response.response_id.clone(),
                 request_ids: response.request_ids.clone(),
-                output: without_reasoning(&response.message),
+                output: response.message.to_record(),
             }));
             Ok(response)
         }
@@ -232,19 +232,7 @@ fn model_call_started(
             .get(traced..)
             .unwrap_or_default()
             .iter()
-            .map(without_reasoning)
+            .map(Message::to_record)
             .collect(),
     })
-}
-
-fn without_reasoning(message: &Message) -> Message {
-    Message {
-        role: message.role,
-        parts: message
-            .parts
-            .iter()
-            .filter(|part| !matches!(part, Part::Reasoning(_)))
-            .cloned()
-            .collect(),
-    }
 }

@@ -80,7 +80,7 @@ async fn review_if_due<B: Backend, M: Model>(
             &inner.hooks.capabilities,
             scope,
             inner.memory(lease),
-            inner.timers(lease),
+            inner.timers(lease, &turn),
         )
         .for_review();
     tracing::info!(agent = %lease.agent, key = %lease.key, "reviewing notes");

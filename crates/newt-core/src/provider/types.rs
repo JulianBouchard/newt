@@ -108,6 +108,18 @@ pub enum ProviderError {
 }
 
 impl ProviderError {
+    /// The provider will not take this request, however often it is sent.
+    #[must_use]
+    pub fn refuses_request(&self) -> bool {
+        match self {
+            Self::Status { status, .. } => matches!(status, 400 | 413 | 422),
+            Self::Api { kind, .. } => {
+                matches!(kind.as_str(), "invalid_request_error" | "request_too_large")
+            }
+            _ => false,
+        }
+    }
+
     pub fn retryable(&self) -> bool {
         match self {
             Self::Http(_) | Self::Timeout(_) | Self::Deadline(_) => true,

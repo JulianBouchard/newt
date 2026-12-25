@@ -6,9 +6,10 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::rows::{self, SessionRow, now_ms};
+use super::sessions::{NewEvent, Outcome, add_event};
 use super::{KvStore, Read, Write, keys};
-use crate::store::StoreError;
 use crate::store::timers::{DueTimer, MAX_TIMERS, SetTimerError, Timer};
+use crate::store::{AcceptError, Accepted, LiveDetail, StoreError};
 
 /// Index rows one sweep step reads.
 const DUE_PAGE: usize = 256;
@@ -127,14 +128,34 @@ impl KvStore {
         self.read(|read| due(read, now_ms(), limit))
     }
 
-    pub(super) async fn timer_fired(&self, fired: DueTimer) -> Result<(), StoreError> {
-        self.write(true, move |write| {
-            let held = keys::timer(&fired.agent, &fired.key, &fired.timer.id);
-            if rows::get::<Timer>(&*write, &held)?.is_some_and(|held| held == fired.timer) {
-                remove(write, &fired.agent, &fired.key, &fired.timer)?;
-            }
-            Ok(())
-        })
-        .await
+    pub(super) async fn fire_timer(
+        &self,
+        due: DueTimer,
+        detail: LiveDetail,
+    ) -> Result<Option<Accepted>, AcceptError> {
+        let event = due.timer.event();
+        let new = NewEvent {
+            hash: event.content_hash(),
+            max_pending: self.max_pending.cap(&due.agent),
+            event,
+            detail,
+        };
+        let (agent, key) = (due.agent.clone(), due.key.clone());
+        let (new, outcome) = self
+            .write(true, move |write| {
+                let held = keys::timer(&due.agent, &due.key, &due.timer.id);
+                if rows::get::<Timer>(&*write, &held)?.is_none_or(|held| held != due.timer) {
+                    return Ok((new, None));
+                }
+                let outcome = add_event(write, &due.agent, &due.key, &new)?;
+                if !matches!(outcome, Outcome::Full) {
+                    remove(write, &due.agent, &due.key, &due.timer)?;
+                }
+                Ok((new, Some(outcome)))
+            })
+            .await?;
+        outcome
+            .map(|outcome| self.accepted(&agent, &key, &new, outcome))
+            .transpose()
     }
 }

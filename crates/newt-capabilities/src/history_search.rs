@@ -134,7 +134,7 @@ fn text_of(message: &Message) -> String {
             Part::Text { text } => Some(text.clone()),
             Part::ToolCall(call) => Some(format!("{} {}", call.name, call.arguments)),
             Part::ToolResult(result) => Some(format!("tool result: {}", result.content)),
-            Part::Reasoning(_) => None,
+            Part::Image(_) | Part::Reasoning(_) => None,
         })
         .collect();
     texts.join("\n")

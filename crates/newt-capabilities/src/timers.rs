@@ -49,6 +49,7 @@ pub trait TimerStore: Send + Sync {
 /// timers still set, so the agent needs no tool to list them.
 pub struct Timers<S> {
     store: S,
+    turn: String,
 }
 
 impl<S> std::fmt::Debug for Timers<S> {
@@ -58,13 +59,14 @@ impl<S> std::fmt::Debug for Timers<S> {
 }
 
 impl<S: TimerStore> Timers<S> {
-    pub const fn new(store: S) -> Self {
-        Self { store }
+    /// `turn` is the running turn's id.
+    pub const fn new(store: S, turn: String) -> Self {
+        Self { store, turn }
     }
 
     async fn set(&self, call: &ToolCall) -> ToolOutput {
         let timer = match crate::parse::<SetTimer>(call)
-            .and_then(|args| args.timer(&call.id, OffsetDateTime::now_utc()))
+            .and_then(|args| args.timer(short_id(&self.turn, &call.id), OffsetDateTime::now_utc()))
         {
             Ok(timer) => timer,
             Err(message) => return ToolOutput::error(message),
@@ -187,7 +189,7 @@ struct CancelTimer {
 }
 
 impl SetTimer {
-    fn timer(self, call_id: &str, now: OffsetDateTime) -> Result<AgentTimer, String> {
+    fn timer(self, id: String, now: OffsetDateTime) -> Result<AgentTimer, String> {
         if self.note.trim().is_empty() {
             return Err("A timer needs a note: what to do when it goes off.".to_owned());
         }
@@ -198,7 +200,9 @@ impl SetTimer {
             (Some(at), None) => OffsetDateTime::parse(at, &Rfc3339).map_err(|_| {
                 format!("`{at}` is not a date and time like 2027-01-04T09:00:00+01:00.")
             })?,
-            (None, Some(minutes)) => now + Duration::minutes(i64::from(minutes)),
+            (None, Some(minutes)) => now
+                .checked_add(Duration::minutes(i64::from(minutes)))
+                .ok_or_else(|| format!("{minutes} minutes from now is too far ahead."))?,
             _ => return Err("Give exactly one of `at` and `in_minutes`.".to_owned()),
         };
         if due_at <= now {
@@ -209,7 +213,7 @@ impl SetTimer {
             ));
         }
         Ok(AgentTimer {
-            id: short_id(call_id),
+            id,
             due_at,
             note: self.note,
         })
@@ -217,9 +221,11 @@ impl SetTimer {
 }
 
 /// An id the agent can repeat, the same each time the same call runs, so a
-/// call that runs again after a crash sets one timer.
-fn short_id(call_id: &str) -> String {
-    let hash = call_id.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
+/// call that runs again after a crash sets one timer. Call ids alone repeat
+/// from turn to turn with some providers.
+fn short_id(turn: &str, call: &str) -> String {
+    let bytes = turn.bytes().chain(call.bytes());
+    let hash = bytes.fold(0x811c_9dc5_u32, |hash, byte| {
         (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
     });
     format!("{hash:08x}")
@@ -279,13 +285,14 @@ mod tests {
         let now = datetime!(2026-12-25 14:00 UTC);
         serde_json::from_value::<SetTimer>(arguments)
             .unwrap()
-            .timer("call_1", now)
+            .timer("a".to_owned(), now)
     }
 
     #[test]
     fn a_timer_is_due_at_a_date_or_after_some_minutes() {
         let dated = timer(json!({ "note": "n", "at": "2027-01-04T09:00:00+01:00" })).unwrap();
         assert_eq!(dated.due_at, datetime!(2027-01-04 08:00 UTC));
+        assert!(timer(json!({ "note": "n", "in_minutes": u32::MAX })).is_err());
         let relative = timer(json!({ "note": "n", "in_minutes": 90 })).unwrap();
         assert_eq!(relative.due_at, datetime!(2026-12-25 15:30 UTC));
     }
@@ -319,7 +326,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_same_call_run_twice_sets_one_timer_and_the_next_turn_opens_with_it() {
-        let timers = Timers::new(Kept::default());
+        let timers = Timers::new(Kept::default(), "t1".to_owned());
         let set = call(
             SET_TIMER,
             json!({ "note": "Ask how the interview went", "at": "2199-01-04T09:00:00Z" }),
@@ -329,7 +336,7 @@ mod tests {
         timers.call(&set).await;
 
         let opening = timers.opening().await.unwrap();
-        let id = short_id("call_1");
+        let id = short_id("t1", "call_1");
         assert_eq!(opening.lines().count(), 2, "{opening}");
         assert!(
             opening.ends_with(&format!(
@@ -342,5 +349,10 @@ mod tests {
         assert!(!timers.call(&cancel).await.is_error);
         assert!(timers.call(&cancel).await.is_error);
         assert_eq!(timers.opening().await.unwrap().lines().count(), 1);
+    }
+
+    #[test]
+    fn a_call_id_used_again_in_another_turn_is_another_timer() {
+        assert_ne!(short_id("t1", "call_0"), short_id("t2", "call_0"));
     }
 }

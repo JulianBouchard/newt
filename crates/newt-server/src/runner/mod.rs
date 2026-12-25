@@ -8,9 +8,11 @@ pub mod capabilities;
 mod compaction;
 pub mod dry_run;
 pub mod failures;
+mod images;
 pub mod journal;
 mod maintenance;
 mod notes_review;
+mod public_net;
 pub(crate) mod sinks;
 pub(crate) mod steering;
 mod timers;
@@ -37,6 +39,7 @@ use crate::runner::cancel::RunningTurns;
 use crate::runner::capabilities::{CapabilitySource, MemoryLevel};
 use crate::runner::dry_run::{DryRun, DryRunHost};
 use crate::runner::failures::{FailurePolicy, GiveUpAfter};
+use crate::runner::images::Images;
 use crate::sessions::Lease;
 use crate::store::Store;
 use crate::store::retention::Retention;
@@ -70,6 +73,9 @@ pub struct RunnerConfig {
     /// Durability `glass` turns it off: a crash runs the turn again from its
     /// events.
     pub journal: bool,
+    /// Whether an event's images may come from addresses inside newt's own
+    /// network.
+    pub private_image_urls: bool,
 }
 
 impl Default for RunnerConfig {
@@ -85,6 +91,7 @@ impl Default for RunnerConfig {
             cache_key_buckets: Buckets::Fixed(1),
             retention: Retention::default(),
             journal: true,
+            private_image_urls: false,
         }
     }
 }
@@ -140,6 +147,7 @@ pub(crate) struct Inner<B, M> {
     timers: HashSet<String>,
     dry_run: HashMap<String, DryRun>,
     budgets: Arc<Budgets>,
+    images: Images,
     memory: HashMap<String, MemoryLevel>,
     slots: Slots,
     tasks: TaskTracker,
@@ -184,10 +192,10 @@ impl<B, M> Inner<B, M> {
     }
 
     /// The timer tools over the leased session, for an agent that has them.
-    pub(crate) fn timers(&self, lease: &Lease) -> Option<Box<dyn Capability>> {
+    pub(crate) fn timers(&self, lease: &Lease, turn: &str) -> Option<Box<dyn Capability>> {
         self.timers
             .contains(&lease.agent)
-            .then(|| capabilities::timers(&self.store, lease))
+            .then(|| capabilities::timers(&self.store, lease, turn))
     }
 }
 
@@ -378,6 +386,7 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
                 timers,
                 dry_run,
                 budgets,
+                images: Images::new(config.private_image_urls),
                 memory,
                 slots: Slots::new(config),
                 tasks: TaskTracker::new(),
