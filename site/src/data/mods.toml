@@ -14,7 +14,7 @@ summary = "Every turn opens with the date and time, and a clock_now tool reads t
 slots = ["capability"]
 by = "newt"
 source = "https://github.com/JulianBouchard/newt/tree/main/mods/clock"
-build = "newt-mod-clock=git:https://github.com/JulianBouchard/newt#v2.8.0"
+build = "newt-mod-clock=git:https://github.com/JulianBouchard/newt#v2.9.0"
 config = """
 [mods.clock]
 utc_offset = "+01:00"
@@ -25,7 +25,7 @@ summary = "Posts each dead-lettered turn to a webhook as JSON, deciding when to 
 slots = ["failures", "on_stop"]
 by = "newt"
 source = "https://github.com/JulianBouchard/newt/tree/main/mods/dead-letter-webhook"
-build = "newt-mod-dead-letter-webhook=git:https://github.com/JulianBouchard/newt#v2.8.0"
+build = "newt-mod-dead-letter-webhook=git:https://github.com/JulianBouchard/newt#v2.9.0"
 config = """
 [mods.dead-letter-webhook]
 url_env = "DEAD_LETTER_WEBHOOK_URL"

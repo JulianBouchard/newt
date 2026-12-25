@@ -33,7 +33,7 @@ jobs:
           version=$(grep -m1 '^version' crates/newt/Cargo.toml | cut -d'"' -f2)
           test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, crate $version"; exit 1; }
       - name: Build
-        run: cargo build --release --locked --target ${{ matrix.target }} -p newt
+        run: cargo build --release --locked --target ${{ matrix.target }} -p newt --features redb
       - name: Package
         shell: bash
         run: |

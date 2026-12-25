@@ -4,13 +4,28 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+Make the newt that fits: `newt loadout` and the [Customize page](https://newt.julianbouchard.com/customize/) turn a choice of memory, store, durability, recovery and observability into a `server.toml` and the binary for it. And newt does more with the same machine at every durability setting, with the same guarantees. Configs, the event API and the database are unchanged.
+
 ### Added
+
+- **`newt loadout`** writes a `server.toml` from parts: a brain (memory), a backpack (store), a skin (durability), a tail (what happens to a failing turn), footprints (observability), a model and mods. It refuses parts that do not fit together, and prints the variables to set and either the release that runs the choice or the `newt build` command that makes it. `--list` shows the parts, `--json` gives them to a program. The Customize page in the docs does the same with a newt you dress.
 
 - **`durability = "glass"`**: the least protection newt has, for the most speed. `relaxed`, no turn journal (no call waits for the store, and a crash runs an unfinished turn again from its events, writes and sends included), and `embedded` Postgres without `fsync` (an OS crash or power cut can corrupt it). A turn still commits all or nothing, and a clean stop still loses nothing.
   - **Library users:** `RunnerConfig::journal` (on by default), `TurnJournal::off` and the `fsync` argument of `Embedded::start`.
 - **`[database] memory = true`** keeps everything in newt's memory, gone when newt stops: for trying newt and for tests. With `glass`, nothing a turn does waits for a disk.
-- **`[agents.<name>] memory`** picks what an agent keeps beyond its conversation: `"remember"`, the default and what newt did before; `"none"`; or `"notes"`, a `memory` tool that edits a profile of the person and notes on them, at most 1,375 and 2,200 characters, kept outside history. Every checkpoint carries the notes word for word, so compaction never rewrites them, and they reach the prompt only with a checkpoint, so the cached prefix holds. Notes belong to one session, so one person's never reach another's.
-  - **Library users:** `RunnerBuilder::memory` and `MemoryLevel`; `Storage::{notes, set_notes}`, which a store in a mod now has to implement (the storage contract covers both); `Checkpoint::notes`.
+- **`[agents.<name>] memory`** picks what an agent keeps beyond its conversation: `"remember"`, the default and what newt did before; `"none"`; `"notes"`, a `memory` tool that edits a profile of the person and notes on them, at most 1,375 and 2,200 characters, kept outside history. Every checkpoint carries the notes word for word, so compaction never rewrites them, and they reach the prompt only with a checkpoint, so the cached prefix holds. Notes belong to one session, so one person's never reach another's. Or `"notes+"`: `notes`, a `search_history` tool over the whole conversation, compacted parts included, and a review of the notes every ten turns, which costs model calls and keeps nothing but the notes.
+  - **Library users:** `RunnerBuilder::memory` and `MemoryLevel`; `Storage::{notes, set_notes, conversation}`, which a store in a mod now has to implement (the storage contract covers all three); `Checkpoint::notes`.
+- **redb in the released binaries and the image**, so `[database] redb` needs no build of your own. sled still does: `newt build --features sled`, which no longer needs a mod.
+
+### Changed
+
+- **newt runs on jemalloc**, except on Windows. A busy newt builds and drops whole prompts on many threads at once, and the system's allocator spent about a quarter of newt's CPU per turn on that.
+  - **Library users:** `newt::Allocator`, for a binary of your own; `newt build` sets it. It needs a newt of 2.9.0 or later under `--newt`.
+- **Busy sessions share Postgres statements.** Journal writes, live frames and the WAL flush before a durable call each took a connection and a round trip per session. Now those that wait at the same time go in one statement, at most two of a kind at once. Each session's part is checked against its lease on its own, and a turn still waits for its own journal as before.
+  - **Library users:** `PgStore::new` has to run inside a tokio runtime.
+- **Request bodies are written straight from the prompt.** newt copied every message into a JSON tree first, and once more for each fingerprint. The JSON is the same but for the order of its keys; the fingerprints are the same.
+- **A compaction reuses the cached prompt of an agent with `require_end_turn`.** It described `end_turn` differently than the turns before it, so the provider read the whole prompt again.
+- **Forking a session no longer holds up its turns** on Postgres while a long history is copied.
 
 ## [2.8.0] - 2026-12-21
 

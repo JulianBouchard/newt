@@ -2,18 +2,20 @@
 //! routes it names ([`models`]), the mods built into it ([`mods`]), and
 //! [`app::Newt`], which puts them together with newt-server's runner and
 //! HTTP API and newt-mcp's backend. The `newt` binary is `Newt` with no
-//! mods, and `newt build` ([`build`]) makes one with mods.
+//! mods, `newt build` ([`build`]) makes one with mods, and `newt loadout`
+//! ([`loadout`]) writes a server.toml from parts.
 
 pub mod app;
 pub mod build;
 pub mod config;
+pub mod loadout;
 pub mod models;
 pub mod mods;
 
 /// The system's allocator, where jemalloc does not build.
 #[cfg(target_env = "msvc")]
 pub use std::alloc::System as Allocator;
-/// The allocator every newt binary runs on. A busy newt builds and drops
+/// The allocator the `newt` server runs on. A busy newt builds and drops
 /// whole prompts on many threads at once, which jemalloc does with about a
 /// quarter less CPU per turn than the system's allocator. A binary of your
 /// own takes it with:

@@ -8,7 +8,7 @@ A mod is a Rust crate that depends on `newt` and exports one function, `newt_mod
 ## Start from the template
 
 ```sh
-cargo generate --git https://github.com/JulianBouchard/newt --tag v2.8.0 templates/mod --name newt-mod-hello
+cargo generate --git https://github.com/JulianBouchard/newt --tag v2.9.0 templates/mod --name newt-mod-hello
 cd newt-mod-hello
 cargo test
 ```

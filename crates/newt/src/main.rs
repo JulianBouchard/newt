@@ -7,8 +7,10 @@ static ALLOCATOR: newt::Allocator = newt::Allocator;
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().is_some_and(|command| command == "build") {
-        return newt::build::run(&args[1..]);
+    match args.split_first() {
+        Some((command, rest)) if command == "build" => return newt::build::run(rest),
+        Some((command, rest)) if command == "loadout" => return newt::loadout::run(rest),
+        _ => {}
     }
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()

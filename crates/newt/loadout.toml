@@ -1,0 +1,393 @@
+# The parts a newt is put together from. `newt loadout` and the Customize
+# page of the docs both read this file, so they offer the same parts and
+# write the same server.toml.
+#
+# prebuilt   the optional cargo features the released newt has built in.
+# [[table]]  one server.toml table, in the order it is written, with the
+#            lines every loadout has. A table left with no lines is left out.
+# [[slot]]   a place on the newt, with the part it has when none is chosen
+#            and the parts that fit. `spec` is a part in a few words for
+#            the drawing. A part adds `config` lines to tables,
+#            asks for `env` variables, and names the cargo `features` it needs
+#            or the crate in newt's repository to `build` in.
+# [[mod]]    parts that go on top, any number of them.
+# [[stat]]   what a loadout is like, from docs/storage.md and docs/config.md.
+#            The first `value` whose parts are all chosen holds: an `amount`
+#            of `unit`, or the step `words` describe, on a scale up to `max`.
+#            No value holds for what was not measured.
+# [[rule]]   parts that do not go together (`refuse`), or that do with
+#            something worth knowing (`note`).
+
+prebuilt = ["redb"]
+
+[[table]]
+name = "server"
+lines = ['listen = "127.0.0.1:7878"']
+
+[[table]]
+name = "database"
+
+[[table]]
+name = "runner"
+
+[[table]]
+name = "events"
+
+[[table]]
+name = "tracing"
+
+[[table]]
+name = "routes.main"
+
+[[table]]
+name = "models.default"
+lines = ['chain = ["main"]']
+
+[[table]]
+name = "agents.assistant"
+lines = ['mcp = "http://localhost:4000/mcp"', 'token_env = "ASSISTANT_TOKEN"']
+env.ASSISTANT_TOKEN = "a long random string: your app sends it to newt, and newt sends it to your agent core"
+
+[[slot]]
+id = "brain"
+title = "Brain"
+about = "Memory: what the agent keeps beyond the conversation."
+default = "remember"
+
+[[slot.part]]
+id = "none"
+title = "No memory"
+spec = "history only"
+about = "Only the conversation itself, summed up when it grows long."
+config."agents.assistant" = ['memory = "none"']
+
+[[slot.part]]
+id = "remember"
+title = "Remember"
+spec = "facts in history"
+about = "A tool that saves one fact at a time into history. Checkpoints sum the facts up with everything else."
+config."agents.assistant" = ['memory = "remember"']
+
+[[slot.part]]
+id = "notes"
+title = "Notes"
+spec = "1,375 + 2,200 chars"
+about = "A short profile and notes on each person, edited by the agent and carried word for word through every checkpoint."
+config."agents.assistant" = ['memory = "notes"']
+
+[[slot.part]]
+id = "notes+"
+title = "Notes, reviewed"
+spec = "+ search, review"
+about = "Notes, plus a search over the whole conversation and a review every ten turns that brings the notes up to date. The review costs model calls."
+config."agents.assistant" = ['memory = "notes+"']
+
+[[slot]]
+id = "backpack"
+title = "Backpack"
+about = "The store: where sessions, history and unfinished turns live."
+default = "embedded"
+
+[[slot.part]]
+id = "embedded"
+title = "Built-in Postgres"
+spec = "newt's own server"
+about = "newt runs its own Postgres beside itself. The recommended store on one machine."
+config.database = ['embedded = "newt-data/postgres"']
+
+[[slot.part]]
+id = "postgres"
+title = "Your Postgres"
+spec = "shared by newts"
+about = "A Postgres you already run. The one store several newts can share."
+config.database = ['url_env = "NEWT_DATABASE_URL"']
+env.NEWT_DATABASE_URL = "the connection URL of your Postgres"
+
+[[slot.part]]
+id = "redb"
+title = "redb"
+spec = "one file"
+about = "One file, written by newt itself. Nothing runs beside it."
+config.database = ['redb = "newt.redb"']
+features = ["redb"]
+
+[[slot.part]]
+id = "sled"
+title = "sled"
+spec = "one directory"
+about = "One directory, written by newt itself. Nothing runs beside it. Not in the prebuilt newt: sled has had no stable release since 2021."
+config.database = ['sled = "newt.sled"']
+features = ["sled"]
+
+[[slot.part]]
+id = "memory"
+title = "Memory only"
+spec = "no disk"
+about = "Nothing reaches a disk. Every session is gone when newt stops."
+config.database = ["memory = true"]
+
+[[slot]]
+id = "skin"
+title = "Skin"
+about = "Durability: how much of a crash the newt survives, against how fast it runs."
+default = "relaxed"
+
+[[slot.part]]
+id = "full"
+title = "Armored"
+spec = "commits on disk"
+about = "Every commit is on disk before newt goes on. A power cut loses no event and no finished turn."
+config.database = ['durability = "full"']
+
+[[slot.part]]
+id = "relaxed"
+title = "Supple"
+spec = "commits do not wait"
+about = "Commits do not wait for the disk. A power cut can lose the last second."
+config.database = ['durability = "relaxed"']
+
+[[slot.part]]
+id = "glass"
+title = "Glass"
+spec = "no turn journal"
+about = "The fastest and the most fragile. A crash runs an unfinished turn again from the start, its writes and sends too."
+config.database = ['durability = "glass"']
+
+[[slot]]
+id = "tail"
+title = "Tail"
+about = "Recovery: what happens when a turn keeps failing. One that already reached the outside world is always run again."
+default = "regrow"
+
+[[slot.part]]
+id = "drop"
+title = "Drops early"
+spec = "1 attempt"
+about = "One failed attempt and the turn's events go to the dead letters."
+config.runner = ["give_up_after = 1"]
+
+[[slot.part]]
+id = "regrow"
+title = "Regrows"
+spec = "5 attempts"
+about = "Five attempts with growing pauses, then the turn's events go to the dead letters."
+config.runner = ["give_up_after = 5"]
+
+[[slot.part]]
+id = "stubborn"
+title = "Stubborn"
+spec = "20 attempts"
+about = "Twenty attempts over about an hour before it gives up."
+config.runner = ["give_up_after = 20"]
+
+[[slot.part]]
+id = "webhook"
+title = "Calls for help"
+spec = "5, then a webhook"
+about = "Five attempts, then the dead letter is posted to a webhook of yours. Built from a mod."
+config."mods.dead-letter-webhook" = ['url_env = "DEAD_LETTER_WEBHOOK_URL"', "give_up_after = 5"]
+env.DEAD_LETTER_WEBHOOK_URL = "where dead letters are posted as JSON"
+build = "newt-mod-dead-letter-webhook"
+
+[[slot]]
+id = "footprints"
+title = "Footprints"
+about = "Observability: the trail each turn leaves behind."
+default = "log"
+
+[[slot.part]]
+id = "none"
+title = "No trail"
+spec = "live feed, metrics"
+about = "Only the live feed, the metrics endpoint and newt's own log."
+
+[[slot.part]]
+id = "log"
+title = "Event log"
+spec = "JSON lines"
+about = "One line of JSON per event, with no message text, for newt-report."
+config.events = ['jsonl = "newt-events.jsonl"']
+
+[[slot.part]]
+id = "otlp"
+title = "Traces"
+spec = "OTLP, any endpoint"
+about = "One trace per turn, sent to any OTLP endpoint, message text included unless `capture_content = false`."
+config.tracing = ['endpoint = "http://localhost:4318/v1/traces"']
+
+[[slot.part]]
+id = "langfuse"
+title = "Langfuse"
+spec = "OTLP, for Langfuse"
+about = "One trace per turn, laid out the way Langfuse shows them, message text included unless `capture_content = false`."
+config.tracing = [
+  'endpoint = "https://cloud.langfuse.com/api/public/otel/v1/traces"',
+  'profile = "langfuse"',
+  'headers_env = "NEWT_OTLP_HEADERS"',
+]
+env.NEWT_OTLP_HEADERS = "Authorization=Basic <base64 of public:secret>,x-langfuse-ingestion-version=4"
+
+[[slot]]
+id = "model"
+title = "Model"
+about = "What it thinks with. Any number of routes can be added later."
+default = "anthropic"
+
+[[slot.part]]
+id = "anthropic"
+title = "Anthropic"
+spec = "Messages API"
+about = "The Messages API."
+config."routes.main" = [
+  'protocol = "anthropic-messages"',
+  'model = "claude-opus-5-5"',
+  'base_url = "https://api.anthropic.com"',
+  'key_env = "ANTHROPIC_API_KEY"',
+  "max_concurrent = 6",
+]
+env.ANTHROPIC_API_KEY = "your Anthropic API key"
+
+[[slot.part]]
+id = "openai"
+title = "OpenAI"
+spec = "Responses API"
+about = "The Responses API."
+config."routes.main" = [
+  'protocol = "openai-responses"',
+  'model = "gpt-6.1-terra"',
+  'base_url = "https://api.openai.com/v1"',
+  'key_env = "OPENAI_API_KEY"',
+  "max_concurrent = 6",
+]
+env.OPENAI_API_KEY = "your OpenAI API key"
+
+[[slot.part]]
+id = "local"
+title = "A local model"
+spec = "Chat Completions"
+about = "Chat Completions, which Ollama, vLLM and most other hosts speak."
+config."routes.main" = [
+  'protocol = "openai-chat"',
+  'model = "qwen3:32b"',
+  'base_url = "http://localhost:11434/v1"',
+  'key_env = "LOCAL_MODEL_KEY"',
+  "max_concurrent = 2",
+]
+env.LOCAL_MODEL_KEY = "the server's API key, or any text when it asks for none"
+
+[[mod]]
+id = "clock"
+title = "Clock"
+spec = "date and time"
+about = "Every turn opens with the date and time, and a tool reads the clock again during a long one."
+config."mods.clock" = ['utc_offset = "+00:00"']
+build = "newt-mod-clock"
+
+[[stat]]
+id = "throughput"
+title = "Throughput"
+about = "Turns a second at 1,000 busy sessions on 2 CPUs, with a model that answers 1,000 times faster than a real one."
+max = 320
+unit = "turns/s"
+value = [
+  { parts = { backpack = "embedded", skin = "full" }, amount = 217 },
+  { parts = { backpack = "embedded", skin = "relaxed" }, amount = 218 },
+  { parts = { backpack = "embedded", skin = "glass" }, amount = 245 },
+  { parts = { backpack = "redb", skin = "full" }, amount = 266 },
+  { parts = { backpack = "redb", skin = "relaxed" }, amount = 258 },
+  { parts = { backpack = "redb", skin = "glass" }, amount = 287 },
+  { parts = { backpack = "memory", skin = "relaxed" }, amount = 292 },
+  { parts = { backpack = "memory", skin = "glass" }, amount = 297 },
+]
+
+[[stat]]
+id = "memory"
+title = "Peak memory"
+about = "Peak memory in the same run, the store included."
+max = 2048
+unit = "MiB"
+less_is_better = true
+value = [
+  { parts = { backpack = "embedded", skin = "full" }, amount = 1724 },
+  { parts = { backpack = "embedded", skin = "relaxed" }, amount = 1772 },
+  { parts = { backpack = "embedded", skin = "glass" }, amount = 1529 },
+  { parts = { backpack = "redb", skin = "full" }, amount = 1453 },
+  { parts = { backpack = "redb", skin = "relaxed" }, amount = 1546 },
+  { parts = { backpack = "redb", skin = "glass" }, amount = 1567 },
+  { parts = { backpack = "memory", skin = "relaxed" }, amount = 1238 },
+  { parts = { backpack = "memory", skin = "glass" }, amount = 1318 },
+]
+
+[[stat]]
+id = "newt-crash"
+title = "Newt crash"
+about = "What a crash of newt alone costs."
+max = 3
+value = [
+  { parts = { backpack = "embedded", skin = "full" }, amount = 3, words = "Nothing lost" },
+  { parts = { backpack = "embedded", skin = "relaxed" }, amount = 3, words = "Nothing lost" },
+  { parts = { backpack = "postgres", skin = "full" }, amount = 3, words = "Nothing lost" },
+  { parts = { backpack = "postgres", skin = "relaxed" }, amount = 3, words = "Nothing lost" },
+  { parts = { backpack = "embedded", skin = "glass" }, amount = 2, words = "Unfinished turn reruns" },
+  { parts = { backpack = "postgres", skin = "glass" }, amount = 2, words = "Unfinished turn reruns" },
+  { parts = { backpack = "redb", skin = "full" }, amount = 3, words = "Nothing lost" },
+  { parts = { backpack = "redb", skin = "relaxed" }, amount = 1, words = "Last half second lost" },
+  { parts = { backpack = "redb", skin = "glass" }, amount = 1, words = "Last ½ s lost, turn reruns" },
+  { parts = { backpack = "sled", skin = "full" }, amount = 3, words = "Nothing lost" },
+  { parts = { backpack = "sled", skin = "relaxed" }, amount = 1, words = "Last half second lost" },
+  { parts = { backpack = "sled", skin = "glass" }, amount = 1, words = "Last ½ s lost, turn reruns" },
+  { parts = { backpack = "memory" }, amount = 0, words = "Everything gone" },
+]
+
+[[stat]]
+id = "power-cut"
+title = "Power cut"
+about = "What a power cut or a crash of the machine costs."
+max = 3
+value = [
+  { parts = { backpack = "embedded", skin = "full" }, amount = 3, words = "Nothing lost" },
+  { parts = { backpack = "embedded", skin = "relaxed" }, amount = 2, words = "Last second lost" },
+  { parts = { backpack = "postgres", skin = "full" }, amount = 3, words = "Nothing lost" },
+  { parts = { backpack = "postgres", skin = "relaxed" }, amount = 2, words = "Last second lost" },
+  { parts = { backpack = "embedded", skin = "glass" }, amount = 1, words = "Store can be corrupted" },
+  { parts = { backpack = "postgres", skin = "glass" }, amount = 2, words = "Last second lost, turn reruns" },
+  { parts = { backpack = "redb", skin = "full" }, amount = 3, words = "Nothing lost" },
+  { parts = { backpack = "redb", skin = "relaxed" }, amount = 2, words = "Last half second lost" },
+  { parts = { backpack = "redb", skin = "glass" }, amount = 2, words = "Last ½ s lost, turn reruns" },
+  { parts = { backpack = "sled", skin = "full" }, amount = 3, words = "Nothing lost" },
+  { parts = { backpack = "sled", skin = "relaxed" }, amount = 2, words = "Last half second lost" },
+  { parts = { backpack = "sled", skin = "glass" }, amount = 2, words = "Last ½ s lost, turn reruns" },
+  { parts = { backpack = "memory" }, amount = 0, words = "Everything gone" },
+]
+
+[[stat]]
+id = "recall"
+title = "Recall"
+about = "What the agent keeps beyond the conversation."
+max = 3
+value = [
+  { parts = { brain = "none" }, amount = 0, words = "Nothing extra" },
+  { parts = { brain = "remember" }, amount = 1, words = "Facts" },
+  { parts = { brain = "notes" }, amount = 2, words = "Notes" },
+  { parts = { brain = "notes+" }, amount = 3, words = "Notes, search and review" },
+]
+
+[[rule]]
+parts = { backpack = "memory", skin = "full" }
+refuse = "Memory only never writes to a disk, so it cannot promise what full durability does. Pick another skin, or a store that keeps its data."
+
+[[rule]]
+parts = { backpack = "memory", skin = "relaxed" }
+note = "Nothing here outlives newt itself: the journal still guards a turn that fails, not one newt stops in."
+
+[[rule]]
+parts = { backpack = "redb", skin = "relaxed" }
+note = "redb runs inside newt, so any crash of newt can lose the last half second, not only a power cut."
+
+[[rule]]
+parts = { backpack = "sled", skin = "relaxed" }
+note = "sled runs inside newt, so any crash of newt can lose the last half second, not only a power cut."
+
+[[rule]]
+parts = { backpack = "embedded", skin = "glass" }
+note = "Without fsync, a power cut can corrupt the built-in Postgres. Keep nothing in it you cannot lose."

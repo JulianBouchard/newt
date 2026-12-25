@@ -42,7 +42,7 @@ impl ServerConfig {
         Self::parse(&raw).with_context(|| format!("invalid config {}", path.display()))
     }
 
-    fn parse(raw: &str) -> anyhow::Result<Self> {
+    pub(crate) fn parse(raw: &str) -> anyhow::Result<Self> {
         let config: Self = toml::from_str(raw)?;
         config.check_routes()?;
         config.check_model_chains()?;

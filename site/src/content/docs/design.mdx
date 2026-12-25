@@ -86,7 +86,7 @@ Compaction is a normal turn, run by the agent's own model with the same prompt p
 
 The risk with any summary is quietly losing a promise. So newt refuses a checkpoint that drops a commitment from the last one, unless the checkpoint marks it resolved. It also refuses an empty checkpoint, or one longer than a quarter of the budget. The agent gets the refusal back and tries again.
 
-With `memory = "notes"`, the checkpoint also carries the agent's notes on the person word for word, as they are when it's written. The model rewrites its summary at every compaction, but never the notes. They change only when the agent edits them, and a new note reaches the prompt with the next checkpoint, so the cached prefix stays the same until then.
+With `memory = "notes"`, the checkpoint also carries the agent's notes on the person word for word, as they are when it's written. The model rewrites its summary at every compaction, but never the notes. They change only when the agent edits them, and a new note reaches the prompt with the next checkpoint, so the cached prefix stays the same until then. `"notes+"` adds a search over the whole conversation, and every ten turns the agent goes over it again to catch what its notes missed.
 
 After that, prompts start with the checkpoint, then the latest whole turns that fit in a quarter of the budget. Nothing is deleted, the checkpoint just moves where the prompt starts. If compaction fails, newt waits (ten minutes, doubling, at most a day) and the session keeps running on its long history in the meantime.
 

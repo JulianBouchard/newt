@@ -17,11 +17,11 @@ use anyhow::{Context, bail};
 use toml::{Table, Value};
 
 const USAGE: &str =
-    "usage: newt build [--out PATH] [--features LIST] [--newt SOURCE] NAME=SOURCE...
+    "usage: newt build [--out PATH] [--features LIST] [--newt SOURCE] [NAME=SOURCE]...
 NAME    a crate exporting `pub fn newt_mod() -> impl Mod`
 SOURCE  git:URL#PIN, a tag or commit, or path:DIR";
 
-const NEWT_GIT: &str = "https://github.com/JulianBouchard/newt";
+pub(crate) const NEWT_GIT: &str = "https://github.com/JulianBouchard/newt";
 const PROJECT: &str = ".newt-build";
 const NEWT_LOCK: &str = include_str!("../../../Cargo.lock");
 
@@ -65,12 +65,13 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
     let target =
         std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| project.join("target"), PathBuf::from);
     let binary = target.join("release").join("newt");
-    std::fs::copy(&binary, &build.out)
+    put_in_place(&binary, &build.out)
         .with_context(|| format!("copying {} to {}", binary.display(), build.out.display()))?;
     let names: Vec<&str> = build
         .mods
         .iter()
         .map(|module| module.name.as_str())
+        .chain(build.features.iter().map(String::as_str))
         .collect();
     writeln!(
         std::io::stderr(),
@@ -79,6 +80,15 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
         names.join(", ")
     )?;
     Ok(())
+}
+
+/// Copies `binary` to `out` through a rename: `out` may be the newt that is
+/// running this build, which cannot be written to.
+fn put_in_place(binary: &Path, out: &Path) -> std::io::Result<()> {
+    let mut new = out.as_os_str().to_owned();
+    new.push(".new");
+    std::fs::copy(binary, &new)?;
+    std::fs::rename(&new, out)
 }
 
 fn parse(args: &[String]) -> anyhow::Result<Build> {
@@ -114,8 +124,8 @@ fn parse(args: &[String]) -> anyhow::Result<Build> {
             module => build.mods.push(mod_crate(module)?),
         }
     }
-    if build.mods.is_empty() {
-        bail!("name at least one mod\n{USAGE}");
+    if build.mods.is_empty() && build.features.is_empty() {
+        bail!("name a mod or a feature to build in\n{USAGE}");
     }
     Ok(build)
 }
@@ -429,6 +439,15 @@ mod tests {
             manifest["dependencies"]["b"]["tag"].as_str(),
             Some("v1.0.0")
         );
+    }
+
+    #[test]
+    fn features_alone_are_enough_to_build() {
+        let build = parse(&args("--features sled")).unwrap();
+
+        assert!(build.mods.is_empty());
+        assert_eq!(build.features, ["sled"]);
+        assert!(parse(&[]).is_err());
     }
 
     #[test]

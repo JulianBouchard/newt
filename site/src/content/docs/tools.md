@@ -113,7 +113,8 @@ newt gives every agent a few tools of its own, so your servers can't use these n
 |---|---|
 | `read_file`, `glob`, `grep` | Reading pages |
 | `remember` | Saving one fact for good, like "Lives in Lisbon". It's kept in history like a `durable` call. |
-| `memory` | Instead of `remember` when the agent's `memory = "notes"` in `server.toml`: adding, replacing and removing entries in its notes on the person, which every checkpoint carries word for word |
+| `memory` | Instead of `remember` when the agent's `memory` in `server.toml` is `"notes"` or `"notes+"`: adding, replacing and removing entries in its notes on the person, which every checkpoint carries word for word |
+| `search_history` | With `memory = "notes+"`: finding messages anywhere in the conversation, compacted parts included |
 | `load_skill` | Loading a [skill](../skills/) |
 | `end_turn` | Ending the turn |
 | `checkpoint` | Writing the checkpoint during [compaction](../design/#what-happens-when-history-gets-long) |
