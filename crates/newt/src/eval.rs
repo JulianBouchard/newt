@@ -9,9 +9,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, bail, ensure};
 use futures_util::stream::{self, StreamExt};
-use newt_providers::sse::SseParser;
 use newt_server::client::{Client, SessionRef, Turn};
 use serde::Deserialize;
+
+use crate::connect::{LiveFeed, connect};
 
 const USAGE: &str = "usage: newt eval [--url URL] [--token-env NAME] [--real] FILE
 FILE         the cases, as TOML: https://newt.julianbouchard.com/replay/
@@ -249,16 +250,10 @@ async fn watch(
     frames: i64,
     ran: &mut Ran,
 ) -> anyhow::Result<()> {
-    let mut live = client.live(session).await?;
-    let mut parser = SseParser::default();
-    let mut seen = 0;
-    while seen < frames {
-        let Some(chunk) = live.chunk().await? else {
-            bail!("the live feed of {session} ended early");
-        };
-        for event in parser.feed(&chunk)? {
-            seen += 1;
-            match serde_json::from_str(&event.data)? {
+    let mut live = LiveFeed::open(client, session, 0).await?;
+    while live.seen < frames {
+        for frame in live.next().await? {
+            match frame {
                 Frame::ToolFinished { name } => {
                     ran.called.insert(name);
                 }
@@ -340,15 +335,14 @@ pub async fn run_suite(
 
 /// Runs `newt eval` with the arguments after `eval`.
 pub async fn run(args: &[String]) -> anyhow::Result<()> {
-    let mut url = "http://127.0.0.1:7878".to_owned();
-    let mut token_env = "NEWT_TOKEN".to_owned();
+    let (mut url, mut token_env) = (None, None);
     let mut real = false;
     let mut file = None;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--url" => url.clone_from(args.next().context(USAGE)?),
-            "--token-env" => token_env.clone_from(args.next().context(USAGE)?),
+            "--url" => url = Some(args.next().context(USAGE)?.as_str()),
+            "--token-env" => token_env = Some(args.next().context(USAGE)?.as_str()),
             "--real" => real = true,
             path if !path.starts_with('-') && file.is_none() => file = Some(Path::new(path)),
             _ => bail!(USAGE),
@@ -357,8 +351,6 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
     let file = file.context(USAGE)?;
     let raw = std::fs::read_to_string(file).with_context(|| file.display().to_string())?;
     let suite: Suite = raw.parse().with_context(|| file.display().to_string())?;
-    let token = std::env::var(&token_env)
-        .with_context(|| format!("environment variable {token_env} is not set"))?;
-    let client = Client::new(&url, token);
+    let client = connect(url, token_env)?;
     run_suite(&client, &suite, real, &mut std::io::stdout()).await
 }

@@ -30,7 +30,7 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
 
-use crate::config::{ServerConfig, env_headers};
+use crate::config::ServerConfig;
 use crate::models::Routes;
 use crate::mods::{Mod, Slots, StoreSettings, valid_name};
 
@@ -43,6 +43,9 @@ pub struct Newt {
     config: ServerConfig,
     started: Instant,
     mods: Vec<(&'static str, Install)>,
+    /// Connect to every agent core before serving, instead of when a turn
+    /// needs it.
+    check_agents: bool,
 }
 
 impl std::fmt::Debug for Newt {
@@ -61,7 +64,6 @@ impl Newt {
     /// Starts logging (`RUST_LOG`, `info` by default) and reads the config
     /// at `NEWT_CONFIG`, or `server.toml` in the working directory.
     pub fn from_env() -> anyhow::Result<Self> {
-        let started = Instant::now();
         let _already_set = tracing_subscriber::fmt()
             .with_env_filter(
                 EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
@@ -69,11 +71,24 @@ impl Newt {
             .try_init();
         let path = std::env::var_os("NEWT_CONFIG")
             .map_or_else(|| PathBuf::from("server.toml"), PathBuf::from);
-        Ok(Self {
-            config: ServerConfig::load(&path)?,
-            started,
+        Ok(Self::new(ServerConfig::load(&path)?))
+    }
+
+    /// A newt that does not start unless its agent cores answer.
+    pub(crate) fn for_chat(config: ServerConfig) -> Self {
+        Self {
+            check_agents: true,
+            ..Self::new(config)
+        }
+    }
+
+    fn new(config: ServerConfig) -> Self {
+        Self {
+            config,
+            started: Instant::now(),
             mods: Vec::new(),
-        })
+            check_agents: false,
+        }
     }
 
     /// Builds `module` into the server. Mods install in the order given,
@@ -86,12 +101,26 @@ impl Newt {
 
     /// Runs the server until ctrl-c or SIGTERM, then stops it: no new
     /// turns, running ones get their grace, observers flush.
-    #[expect(clippy::too_many_lines, reason = "startup reads top to bottom")]
     pub async fn serve(self) -> anyhow::Result<()> {
+        let address = self.config.server.listen;
+        let listener = TcpListener::bind(address)
+            .await
+            .with_context(|| format!("binding {address}"))?;
+        Box::pin(self.serve_until(listener, shutdown_signal())).await
+    }
+
+    /// [`serve`](Self::serve) on `listener`, stopping when `stop` completes.
+    #[expect(clippy::too_many_lines, reason = "startup reads top to bottom")]
+    pub(crate) async fn serve_until(
+        self,
+        listener: TcpListener,
+        stop: impl Future<Output = ()> + Send + 'static,
+    ) -> anyhow::Result<()> {
         let Self {
             mut config,
             started,
             mods,
+            check_agents,
         } = self;
         let missing = config.missing_secrets();
         if !missing.is_empty() {
@@ -124,13 +153,10 @@ impl Newt {
         }
         trace_export(&config, &mut slots)?;
 
-        let listener = TcpListener::bind(config.server.listen)
-            .await
-            .with_context(|| format!("binding {}", config.server.listen))?;
         let boot_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         tracing::info!(
             boot_ms,
-            listen = %config.server.listen,
+            listen = %listener.local_addr()?,
             agents = config.agents.len(),
             routes = config.routes.len(),
             event_log = config.events.jsonl.is_some(),
@@ -144,6 +170,11 @@ impl Newt {
             .await
             .context("subscribing to store notifications")?;
         let backend = HomeBackend::new(access.homes, config.models.keys().cloned());
+        if check_agents {
+            for agent in config.agents.keys() {
+                backend.check(agent).await.map_err(anyhow::Error::msg)?;
+            }
+        }
         let Slots {
             observers,
             history,
@@ -213,7 +244,7 @@ impl Newt {
         let stopping = runner.clone();
         axum::serve(listener, http::router(state))
             .with_graceful_shutdown(async move {
-                shutdown_signal().await;
+                stop.await;
                 shutdown.cancel();
                 stopping.shutdown().await;
             })
@@ -319,7 +350,7 @@ fn trace_export(config: &ServerConfig, slots: &mut Slots) -> anyhow::Result<()> 
     let headers = tracing
         .headers_env
         .as_deref()
-        .map(env_headers)
+        .map(|variable| config.headers(variable))
         .transpose()?
         .unwrap_or_default();
     let otlp = OtlpConfig {
@@ -362,8 +393,7 @@ fn agent_access(config: &ServerConfig) -> anyhow::Result<AgentAccess> {
         dry_run: HashMap::new(),
     };
     for (name, agent) in &config.agents {
-        let token = std::env::var(&agent.token_env)
-            .with_context(|| format!("environment variable {} is not set", agent.token_env))?;
+        let token = config.secret(&agent.token_env)?;
         if token.trim().is_empty() {
             bail!("environment variable {} is empty", agent.token_env);
         }
@@ -408,7 +438,7 @@ fn budgets(config: &ServerConfig) -> Budgets {
     }
 }
 
-async fn shutdown_signal() {
+pub(crate) async fn shutdown_signal() {
     let ctrl_c = async {
         if let Err(error) = tokio::signal::ctrl_c().await {
             tracing::error!(%error, "could not listen for ctrl-c");
