@@ -1,7 +1,6 @@
 use super::{INBOX_CHANNEL, LIVE_CHANNEL, PgStore, timed_connection};
 use crate::store::{AcceptError, Accepted, InboundEvent, LiveDetail, live_topic};
 
-use serde_json::json;
 use sqlx::types::Json;
 
 const ACCEPT: &str = "with gate as (select newt_locked_pending_events($1, $2) as pending), \
@@ -55,7 +54,7 @@ impl PgStore {
             .bind(event.kind.as_str())
             .bind(event.policy.as_str())
             .bind(event.priority.rank())
-            .bind(Json(json!({ "text": event.text, "meta": event.meta })))
+            .bind(Json(event.payload()))
             .bind(INBOX_CHANNEL)
             .bind(LIVE_CHANNEL)
             .bind(live_topic(agent, key))

@@ -27,6 +27,7 @@ fn pending_event(row: &InboxRow) -> PendingEvent {
         interactive: row.priority == 0,
         steer: row.policy == "steer",
         text: row.text.clone(),
+        images: row.images.clone(),
         meta: row.meta.clone(),
     }
 }

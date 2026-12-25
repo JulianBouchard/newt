@@ -13,6 +13,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use axum::routing::post;
 use futures_util::{StreamExt, stream};
+use newt_core::image::Image;
 use newt_core::message::{Message, Part, Reasoning, Role, ToolCall, ToolResult};
 use newt_core::prompt::{Effort, Lane, ModelRequest, Prompt, ToolSpec};
 use newt_core::provider::{Model, ProviderError, StopReason, StreamEvent};
@@ -91,6 +92,7 @@ fn scratch() -> Vec<Message> {
                 call_id: "toolu_0".into(),
                 content: "# Profile".into(),
                 is_error: false,
+                images: Vec::new(),
             })],
         },
     ]
@@ -778,4 +780,102 @@ async fn capture_mode_writes_the_request_and_raw_stream_without_the_key() {
     assert!(!request.contains("secret-key"));
     assert!(stream.starts_with("HTTP 200 OK\n\n"));
     assert!(stream.ends_with(fixture));
+}
+
+/// The conversation a provider gets when the person sends a picture and a
+/// tool answers with one.
+async fn messages_with_images(
+    protocol: Protocol,
+    path: &'static str,
+    messages: &str,
+    fixture: &'static str,
+) -> Value {
+    let (base, captured) = serve(path, StatusCode::OK, Body::from(fixture)).await;
+    let client = ProviderClient::new(protocol, base, "key").unwrap();
+    let image = Image::new(b"GIF89a").unwrap();
+    let mut scratch = scratch();
+    scratch[0].parts.insert(0, Part::Image(image.clone()));
+    if let Part::ToolResult(result) = &mut scratch[2].parts[0] {
+        result.images.push(image);
+    }
+    let request = ModelRequest {
+        model: "test-model",
+        prompt: Prompt {
+            system: "You are a helpful agent.",
+            tools: &tools(),
+            history: &[],
+            scratch: &scratch,
+        },
+        effort: None,
+        max_output_tokens: 4096,
+        cache_key: "session-42",
+        lane: Lane::Interactive,
+    };
+    client
+        .stream(&request, &CancellationToken::new(), &mut |_| {})
+        .await
+        .unwrap();
+    captured.lock().await.take().unwrap()[messages].take()
+}
+
+const GIF: &str = "data:image/gif;base64,R0lGODlh";
+
+#[tokio::test]
+async fn anthropic_gets_images_as_blocks_of_messages_and_results() {
+    let fixture = include_str!("fixtures/anthropic_tool_use.sse");
+    let messages = messages_with_images(
+        Protocol::AnthropicMessages,
+        "/v1/messages",
+        "messages",
+        fixture,
+    )
+    .await;
+    let image = json!({
+        "type": "image",
+        "source": { "type": "base64", "media_type": "image/gif", "data": "R0lGODlh" }
+    });
+    assert_eq!(
+        messages[0]["content"],
+        json!([image, { "type": "text", "text": "Remote only, please." }])
+    );
+    assert_eq!(
+        messages[2]["content"][0]["content"],
+        json!([{ "type": "text", "text": "# Profile" }, image])
+    );
+}
+
+#[tokio::test]
+async fn openai_gets_images_as_input_parts_of_messages_and_results() {
+    let fixture = include_str!("fixtures/openai_tool_use.sse");
+    let input =
+        messages_with_images(Protocol::OpenaiResponses, "/responses", "input", fixture).await;
+    let image = json!({ "type": "input_image", "image_url": GIF });
+    assert_eq!(
+        input[0]["content"],
+        json!([image, { "type": "input_text", "text": "Remote only, please." }])
+    );
+    assert_eq!(
+        input[2]["output"],
+        json!([{ "type": "input_text", "text": "# Profile" }, image])
+    );
+}
+
+#[tokio::test]
+async fn openai_chat_gets_a_results_images_in_a_message_after_it() {
+    let fixture = include_str!("fixtures/openai_chat_tool_use.sse");
+    let messages = messages_with_images(
+        Protocol::OpenaiChat,
+        "/chat/completions",
+        "messages",
+        fixture,
+    )
+    .await;
+    let image = json!({ "type": "image_url", "image_url": { "url": GIF } });
+    assert_eq!(
+        messages[1]["content"],
+        json!([image, { "type": "text", "text": "Remote only, please." }])
+    );
+    assert_eq!(messages[3]["role"], "tool");
+    assert_eq!(messages[3]["content"], "# Profile");
+    assert_eq!(messages[4], json!({ "role": "user", "content": [image] }));
 }

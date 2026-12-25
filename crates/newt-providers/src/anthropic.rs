@@ -3,7 +3,8 @@ use serde_json::Value;
 
 use crate::sse::SseEvent;
 use crate::{Decoded, Emitter, decode};
-use newt_core::message::{Message, Part, Reasoning, Role, ToolCall};
+use newt_core::image::Image;
+use newt_core::message::{Message, Part, Reasoning, Role, ToolCall, ToolResult};
 use newt_core::prompt::{Effort, ModelRequest};
 use newt_core::provider::{ProviderError, StopReason, Usage, tool_arguments};
 
@@ -64,8 +65,11 @@ enum Content<'a> {
     },
     ToolResult {
         tool_use_id: &'a str,
-        content: &'a str,
+        content: ResultContent<'a>,
         is_error: bool,
+    },
+    Image {
+        source: ImageSource<'a>,
     },
     Thinking {
         thinking: &'a str,
@@ -74,6 +78,20 @@ enum Content<'a> {
     RedactedThinking {
         data: &'a str,
     },
+}
+
+/// A result's text, or its text and images.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum ResultContent<'a> {
+    Text(&'a str),
+    Blocks(Vec<Content<'a>>),
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum ImageSource<'a> {
+    Base64 { media_type: &'a str, data: &'a str },
 }
 
 /// Marks the end of a prefix the provider should cache.
@@ -158,9 +176,10 @@ fn content_of(part: &Part) -> Option<Content<'_>> {
         },
         Part::ToolResult(result) => Content::ToolResult {
             tool_use_id: &result.call_id,
-            content: &result.content,
+            content: result_content(result),
             is_error: result.is_error,
         },
+        Part::Image(image) => image_content(image),
         Part::Reasoning(Reasoning::AnthropicThinking {
             thinking,
             signature,
@@ -173,6 +192,29 @@ fn content_of(part: &Part) -> Option<Content<'_>> {
         }
         Part::Reasoning(Reasoning::OpenaiReasoning { .. }) => return None,
     })
+}
+
+fn image_content(image: &Image) -> Content<'_> {
+    Content::Image {
+        source: ImageSource::Base64 {
+            media_type: image.media_type(),
+            data: image.base64(),
+        },
+    }
+}
+
+fn result_content(result: &ToolResult) -> ResultContent<'_> {
+    if result.images.is_empty() {
+        return ResultContent::Text(&result.content);
+    }
+    let text = Content::Text {
+        text: &result.content,
+    };
+    ResultContent::Blocks(
+        std::iter::once(text)
+            .chain(result.images.iter().map(image_content))
+            .collect(),
+    )
 }
 
 #[derive(Debug, Deserialize)]

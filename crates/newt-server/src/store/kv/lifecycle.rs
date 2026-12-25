@@ -461,6 +461,7 @@ mod tests {
                 policy: "queue".to_owned(),
                 priority: 0,
                 text: String::new(),
+                images: Vec::new(),
                 meta: None,
                 payload_hash: None,
                 received_at,

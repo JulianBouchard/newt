@@ -90,6 +90,7 @@ fn add_event(
             policy: event.policy.as_str().to_owned(),
             priority: event.priority.rank(),
             text: event.text.clone(),
+            images: event.images.clone(),
             meta: event.meta.clone().filter(|meta| !meta.is_null()),
             payload_hash: Some(hash.to_owned()),
             received_at: now,

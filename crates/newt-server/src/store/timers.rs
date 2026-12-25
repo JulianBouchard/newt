@@ -53,6 +53,7 @@ impl Timer {
     #[must_use]
     pub fn event(&self) -> InboundEvent {
         let mut event = InboundEvent {
+            images: Vec::new(),
             id: String::new(),
             kind: self.kind,
             policy: self.policy,

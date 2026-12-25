@@ -95,6 +95,8 @@ pub(super) struct InboxRow {
     pub policy: String,
     pub priority: i16,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
     pub meta: Option<Value>,
     pub payload_hash: Option<String>,
     pub received_at: i64,

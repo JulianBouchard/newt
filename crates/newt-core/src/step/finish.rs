@@ -79,6 +79,7 @@ pub(super) fn finish_step(
             call_id: call.id.clone(),
             content: output.content,
             is_error: output.is_error,
+            images: output.images,
         });
     }
     StepOutcome {

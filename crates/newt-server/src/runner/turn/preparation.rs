@@ -3,8 +3,10 @@ use super::retry_later;
 use crate::backend::{Backend, Prepared, TurnChoice, TurnRequest};
 use crate::observe::events::ServerEventKind;
 use crate::runner::dry_run::original;
+use crate::runner::images::Images;
 use crate::runner::{Inner, elapsed_ms};
 use crate::sessions::{Lease, PendingEvent};
+use futures_util::future::join_all;
 use newt_core::journal::JournalEntry;
 use newt_core::message::Message;
 use newt_core::prompt::Lane;
@@ -61,11 +63,11 @@ pub(super) fn apply_choice<H>(
     Ok((choice.reset, to_journal))
 }
 
-pub(super) fn event_messages(events: &[PendingEvent]) -> (Vec<Message>, Lane) {
-    let messages = events
-        .iter()
-        .map(|event| Message::user_text(event.text.clone()))
-        .collect();
+pub(super) async fn event_messages(
+    images: &Images,
+    events: &[PendingEvent],
+) -> (Vec<Message>, Lane) {
+    let messages = join_all(events.iter().map(|event| images.message(event))).await;
     let lane = if events.iter().any(|event| event.interactive) {
         Lane::Interactive
     } else {

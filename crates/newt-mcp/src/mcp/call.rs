@@ -7,6 +7,7 @@ use std::sync::atomic::Ordering;
 use futures_util::{FutureExt, StreamExt};
 use newt_capabilities::skills::{Skill, SkillSource};
 use newt_capabilities::workspace::{Page, PageChanges, PageKey};
+use newt_core::image::{IMAGE_MARKER, Image};
 use newt_core::message::ToolCall;
 use newt_core::tools::{CallContext, Progress, ToolHost, ToolOutput};
 use rmcp::model::{
@@ -279,12 +280,19 @@ impl SkillSource for McpHost {
 
 fn plain_output(result: CallToolResult, owner: &Owner) -> ToolOutput {
     let prefetch = super::links::linked_pages(&result, owner);
+    let mut images = Vec::new();
     let mut content: Vec<String> = result
         .content
         .into_iter()
         .map(|block| match block {
             ContentBlock::Text(text) => text.text,
-            ContentBlock::Image(_) => "[image]".to_owned(),
+            ContentBlock::Image(image) => match Image::from_base64(&image.data) {
+                Ok(image) => {
+                    images.push(image);
+                    IMAGE_MARKER.to_owned()
+                }
+                Err(error) => format!("[an image newt cannot show: {error}]"),
+            },
             ContentBlock::Audio(_) => "[audio]".to_owned(),
             _ => "[resource]".to_owned(),
         })
@@ -297,6 +305,7 @@ fn plain_output(result: CallToolResult, owner: &Owner) -> ToolOutput {
     let mut output = ToolOutput {
         content: content.join("\n"),
         is_error: result.is_error == Some(true),
+        images,
         ..ToolOutput::default()
     };
     PageChanges {
@@ -405,7 +414,7 @@ mod tests {
     use rmcp::model::{CallToolResult, ContentBlock, MetaObject};
     use serde_json::json;
 
-    use super::{Owner, tool_output};
+    use super::{Image, Owner, tool_output};
 
     fn result_with(meta: serde_json::Value) -> CallToolResult {
         let mut fields = MetaObject::new();
@@ -415,6 +424,22 @@ mod tests {
             }
         }
         CallToolResult::success(vec![ContentBlock::text("ok")]).with_meta(Some(fields))
+    }
+
+    #[test]
+    fn an_image_in_a_result_is_passed_on_and_marked_in_its_text() {
+        let result = CallToolResult::success(vec![
+            ContentBlock::text("The front:"),
+            ContentBlock::image("R0lGODlh", "image/gif"),
+            ContentBlock::image("PHN2Zy8+", "image/svg+xml"),
+        ]);
+        let output = tool_output(result, &Owner::HOME);
+        assert_eq!(
+            output.content,
+            "The front:\n[image]\n[an image newt cannot show: it is not a PNG, JPEG, GIF or WebP image]"
+        );
+        let urls: Vec<String> = output.images.iter().map(Image::data_url).collect();
+        assert_eq!(urls, ["data:image/gif;base64,R0lGODlh"]);
     }
 
     #[test]

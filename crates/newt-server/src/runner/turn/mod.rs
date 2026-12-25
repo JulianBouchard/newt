@@ -182,6 +182,7 @@ fn steering<B: Backend, M: Model>(
     SessionSteering::new(
         inner.store.clone(),
         lease.clone(),
+        inner.images.clone(),
         consumed.iter().copied().chain(steered_before),
         inbox_watch(inner, &lease.agent, &lease.key),
         changes,
@@ -194,16 +195,19 @@ async fn run_one_turn<B: Backend, M: Model>(
     plan: TurnPlan,
     changes: Watch,
 ) -> anyhow::Result<bool> {
+    let (ready, (events, lane)) = tokio::join!(
+        ready_turn(inner, lease, &plan),
+        event_messages(&inner.images, &plan.events)
+    );
     let Some(Ready {
         mut prepared,
         mut history,
         consumed,
-    }) = ready_turn(inner, lease, &plan).await?
+    }) = ready?
     else {
         return Ok(false);
     };
     let (reset, new_choice) = apply_choice(&plan.replay, &mut prepared, &mut history)?;
-    let (events, lane) = event_messages(&plan.events);
     let steering = steering(inner, lease, &plan, &consumed, changes);
     let turn_cancel = inner.turns.child_token();
     let _cancellable =

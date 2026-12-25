@@ -38,6 +38,20 @@ A few optional fields:
 
 All the fields and status codes are in [Protocol 5.1](../protocol/#51-post-events).
 
+## Send a picture
+
+Someone sends a photo. Put its URL in `images`:
+
+```json
+{ "id": "m2", "text": "Does this look infected?", "images": ["https://files.example.com/m2.jpg?signature=..."] }
+```
+
+newt loads it when the turn starts and the model sees it. A signed URL is fine, as long as it works for a few minutes. If a picture doesn't load, the agent gets told, so it can ask for it again instead of making something up.
+
+The model sees a picture only in the turn it came with. After that, history says `[image]`, because pictures are big and you'd pay for them again on every later turn. If the agent may need it again, give it a tool that returns the picture, and put a name for it in the text, like `photo m2`. [Any tool can return one](../tools/#what-a-result-can-send-back).
+
+This needs a model that takes images. PNG, JPEG, GIF and WebP work, up to 3.75 MB each and 10 per event.
+
 ## Send an event later
 
 Want the agent to check in on Monday at nine? Set a timer. It's the same event, with a `due_at`:

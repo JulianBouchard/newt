@@ -17,6 +17,7 @@ pub mod capability;
 pub mod checkpoint;
 pub mod commit;
 pub mod event;
+pub mod image;
 pub mod journal;
 pub mod message;
 pub mod notes;

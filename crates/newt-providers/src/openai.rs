@@ -6,7 +6,8 @@ use serde_json::Value;
 
 use crate::sse::SseEvent;
 use crate::{Decoded, Emitter, decode};
-use newt_core::message::{Message, Part, Reasoning, Role, ToolCall};
+use newt_core::image::Image;
+use newt_core::message::{Message, Part, Reasoning, Role, ToolCall, ToolResult};
 use newt_core::prompt::{Effort, ModelRequest};
 use newt_core::provider::{ProviderError, StopReason, Usage, tool_arguments};
 
@@ -50,7 +51,7 @@ struct ReasoningSettings {
 enum Item<'a> {
     User {
         role: Role,
-        content: Vec<InputText<'a>>,
+        content: Vec<Input<'a>>,
     },
     Assistant {
         role: Role,
@@ -66,15 +67,42 @@ enum Item<'a> {
     CallOutput {
         r#type: &'static str,
         call_id: &'a str,
-        output: Cow<'a, str>,
+        output: ResultOutput<'a>,
     },
     Reasoning(&'a Value),
 }
 
 #[derive(Serialize)]
-struct InputText<'a> {
-    r#type: &'static str,
-    text: &'a str,
+#[serde(tag = "type", rename_all = "snake_case")]
+enum Input<'a> {
+    InputText { text: Cow<'a, str> },
+    InputImage { image_url: String },
+}
+
+/// A result's text, or its text and images.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum ResultOutput<'a> {
+    Text(Cow<'a, str>),
+    Parts(Vec<Input<'a>>),
+}
+
+fn input_image(image: &Image) -> Input<'_> {
+    Input::InputImage {
+        image_url: image.data_url(),
+    }
+}
+
+fn result_output(result: &ToolResult) -> ResultOutput<'_> {
+    let text = crate::result_text(result);
+    if result.images.is_empty() {
+        return ResultOutput::Text(text);
+    }
+    ResultOutput::Parts(
+        std::iter::once(Input::InputText { text })
+            .chain(result.images.iter().map(input_image))
+            .collect(),
+    )
 }
 
 impl<'a> Body<'a> {
@@ -113,18 +141,18 @@ impl<'a> Body<'a> {
 }
 
 fn push_items<'a>(items: &mut Vec<Item<'a>>, message: &'a Message, replay_reasoning: bool) {
-    let mut user_text = Vec::new();
+    let mut content = Vec::new();
     for part in &message.parts {
         match (message.role, part) {
             (_, Part::Text { text }) if text.is_empty() => {}
-            (Role::User, Part::Text { text }) => user_text.push(InputText {
-                r#type: "input_text",
-                text,
+            (Role::User, Part::Text { text }) => content.push(Input::InputText {
+                text: Cow::Borrowed(text),
             }),
+            (Role::User, Part::Image(image)) => content.push(input_image(image)),
             (Role::User, Part::ToolResult(result)) => items.push(Item::CallOutput {
                 r#type: "function_call_output",
                 call_id: &result.call_id,
-                output: crate::result_text(result),
+                output: result_output(result),
             }),
             (Role::Assistant, Part::Text { text }) => items.push(Item::Assistant {
                 role: Role::Assistant,
@@ -144,10 +172,10 @@ fn push_items<'a>(items: &mut Vec<Item<'a>>, message: &'a Message, replay_reason
             _ => {}
         }
     }
-    if !user_text.is_empty() {
+    if !content.is_empty() {
         items.push(Item::User {
             role: Role::User,
-            content: user_text,
+            content,
         });
     }
 }

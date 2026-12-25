@@ -8,6 +8,7 @@ pub mod capabilities;
 mod compaction;
 pub mod dry_run;
 pub mod failures;
+mod images;
 pub mod journal;
 mod maintenance;
 mod notes_review;
@@ -37,6 +38,7 @@ use crate::runner::cancel::RunningTurns;
 use crate::runner::capabilities::{CapabilitySource, MemoryLevel};
 use crate::runner::dry_run::{DryRun, DryRunHost};
 use crate::runner::failures::{FailurePolicy, GiveUpAfter};
+use crate::runner::images::Images;
 use crate::sessions::Lease;
 use crate::store::Store;
 use crate::store::retention::Retention;
@@ -140,6 +142,7 @@ pub(crate) struct Inner<B, M> {
     timers: HashSet<String>,
     dry_run: HashMap<String, DryRun>,
     budgets: Arc<Budgets>,
+    images: Images,
     memory: HashMap<String, MemoryLevel>,
     slots: Slots,
     tasks: TaskTracker,
@@ -378,6 +381,7 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
                 timers,
                 dry_run,
                 budgets,
+                images: Images::new(),
                 memory,
                 slots: Slots::new(config),
                 tasks: TaskTracker::new(),

@@ -71,6 +71,7 @@ macro_rules! __storage_scenarios {
     ($mode:tt) => {
         $crate::__storage_tests!($mode
             accepting_creates_the_session_with_a_received_frame,
+            an_events_images_reach_its_turn,
             a_repeated_event_is_a_duplicate_and_changed_content_a_conflict,
             the_received_frame_carries_meta_and_text_only_when_asked,
             a_full_inbox_refuses_new_events_but_not_duplicates,
@@ -252,6 +253,25 @@ pub async fn accepting_creates_the_session_with_a_received_frame(make: Make) {
         2
     );
     assert_eq!(store.received_seq(A, "k", "e2").await.unwrap(), Some(2));
+}
+
+pub async fn an_events_images_reach_its_turn(make: Make) {
+    let store = store(make);
+    let images = json!({ "images": ["https://a.test/1.png", "https://a.test/2.png"] });
+    for event in [with("e1", &images), event("e2", "no image")] {
+        store
+            .accept_event(A, "k", &event, LiveDetail::default())
+            .await
+            .unwrap();
+    }
+    let lease = claim(&store, "k", "one").await;
+    let waiting = store.pending_events(&lease).await.unwrap();
+    assert_eq!(json!(waiting[0].images), images["images"]);
+    assert_eq!(waiting[1].images, NONE);
+    let NextTurn::Fresh { events, .. } = store.next_turn_or_release(&lease).await.unwrap() else {
+        unreachable!("two events wait");
+    };
+    assert_eq!(events, waiting);
 }
 
 pub async fn a_repeated_event_is_a_duplicate_and_changed_content_a_conflict(make: Make) {
