@@ -2,6 +2,7 @@ use super::ending::turn_events;
 use super::retry_later;
 use crate::backend::{Backend, Prepared, TurnChoice, TurnRequest};
 use crate::observe::events::ServerEventKind;
+use crate::runner::dry_run::original;
 use crate::runner::{Inner, elapsed_ms};
 use crate::sessions::{Lease, PendingEvent};
 use newt_core::journal::JournalEntry;
@@ -91,10 +92,16 @@ pub(super) async fn ready_turn<B: Backend, M: Model>(
             events: turn_events(&plan.events),
             state: plan.state.clone(),
         };
-        let prepared = inner
-            .backend
-            .prepare(&lease.agent, &lease.key, &request)
-            .await;
+        let dry_run = inner.dry_run.contains_key(&lease.agent);
+        let session = if dry_run {
+            original(&lease.key)
+        } else {
+            &lease.key
+        };
+        let mut prepared = inner.backend.prepare(&lease.agent, session, &request).await;
+        if let (true, Ok(prepared)) = (dry_run, &mut prepared) {
+            prepared.turn_end = false;
+        }
         (prepared, elapsed_ms(started))
     };
     let ((prepared, prepare_ms), begun) = tokio::join!(

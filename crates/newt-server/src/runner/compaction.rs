@@ -49,7 +49,7 @@ pub(crate) async fn compact_if_over_budget<B: Backend, M: Model>(
     let result = run_turn(
         &TurnDeps {
             model: &inner.model,
-            host: &prepared.host,
+            host: &inner.host(lease, prepared),
             steering: &NoSteering,
             journal: &NoJournal,
             history: &*inner.hooks.history,

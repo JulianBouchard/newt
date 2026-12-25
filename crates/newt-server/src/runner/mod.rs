@@ -6,6 +6,7 @@ pub mod cache_keys;
 pub(crate) mod cancel;
 pub mod capabilities;
 mod compaction;
+pub mod dry_run;
 pub mod failures;
 pub mod journal;
 mod maintenance;
@@ -26,13 +27,14 @@ use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::backend::Backend;
+use crate::backend::{Backend, Prepared};
 use crate::live::Topics;
 use crate::observe::events::{Observer, Observers, ServerEventKind};
 use crate::observe::metrics::Metrics;
 use crate::runner::cache_keys::{Buckets, CacheKeys};
 use crate::runner::cancel::RunningTurns;
 use crate::runner::capabilities::{CapabilitySource, MemoryLevel};
+use crate::runner::dry_run::{DryRun, DryRunHost};
 use crate::runner::failures::{FailurePolicy, GiveUpAfter};
 use crate::sessions::Lease;
 use crate::store::Store;
@@ -135,6 +137,7 @@ pub(crate) struct Inner<B, M> {
     pub(crate) live_stream: HashSet<String>,
     pub(crate) live_meta: HashSet<String>,
     timers: HashSet<String>,
+    dry_run: HashMap<String, DryRun>,
     memory: HashMap<String, MemoryLevel>,
     slots: Slots,
     tasks: TaskTracker,
@@ -162,6 +165,20 @@ impl<B, M> Inner<B, M> {
     pub(crate) fn memory(&self, lease: &Lease) -> Vec<Box<dyn Capability>> {
         self.memory_level(&lease.agent)
             .capabilities(&self.store, lease)
+    }
+
+    /// What a turn's calls go to: the host, or the answers of the agent's
+    /// dry run.
+    pub(crate) fn host<'a, H>(
+        &'a self,
+        lease: &Lease,
+        prepared: &'a Prepared<H>,
+    ) -> DryRunHost<'a, H> {
+        DryRunHost {
+            host: &prepared.host,
+            dry_run: self.dry_run.get(&lease.agent),
+            tools: &prepared.tools,
+        }
     }
 
     /// The timer tools over the leased session, for an agent that has them.
@@ -224,6 +241,7 @@ pub struct RunnerBuilder<B, M> {
     live_stream: HashSet<String>,
     live_meta: HashSet<String>,
     timers: HashSet<String>,
+    dry_run: HashMap<String, DryRun>,
     memory: HashMap<String, MemoryLevel>,
 }
 
@@ -300,6 +318,13 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
         self
     }
 
+    /// The agents on a dry run, and how their calls are answered.
+    #[must_use]
+    pub fn dry_run(mut self, agents: HashMap<String, DryRun>) -> Self {
+        self.dry_run = agents;
+        self
+    }
+
     /// Each agent's memory; [`MemoryLevel::Remember`] for an agent left out.
     #[must_use]
     pub fn memory(mut self, levels: HashMap<String, MemoryLevel>) -> Self {
@@ -318,6 +343,7 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
             live_stream,
             live_meta,
             timers,
+            dry_run,
             memory,
         } = self;
         let owner = format!(
@@ -339,6 +365,7 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
                 live_stream,
                 live_meta,
                 timers,
+                dry_run,
                 memory,
                 slots: Slots::new(config),
                 tasks: TaskTracker::new(),
@@ -371,6 +398,7 @@ impl<B: Backend, M: Model + 'static> Runner<B, M> {
             live_stream: HashSet::new(),
             live_meta: HashSet::new(),
             timers: HashSet::new(),
+            dry_run: HashMap::new(),
             memory: HashMap::new(),
         }
     }

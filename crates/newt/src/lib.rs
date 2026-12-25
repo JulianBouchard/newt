@@ -3,11 +3,13 @@
 //! [`app::Newt`], which puts them together with newt-server's runner and
 //! HTTP API and newt-mcp's backend. The `newt` binary is `Newt` with no
 //! mods, `newt build` ([`build`]) makes one with mods, and `newt loadout`
-//! ([`loadout`]) writes a server.toml from parts.
+//! ([`loadout`]) writes a server.toml from parts. `newt eval` ([`eval`]) runs
+//! real conversations again and checks what the agent did.
 
 pub mod app;
 pub mod build;
 pub mod config;
+pub mod eval;
 pub mod loadout;
 pub mod models;
 pub mod mods;

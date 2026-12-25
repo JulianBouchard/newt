@@ -1341,6 +1341,7 @@ dependencies = [
  "anyhow",
  "axum",
  "futures-util",
+ "newt-capabilities",
  "newt-core",
  "newt-mcp",
  "newt-otlp",
