@@ -278,6 +278,7 @@ fn server(name: &str, url: String) -> McpServer {
         name: name.into(),
         url,
         auth: McpAuth::Bearer("agent-token".into()),
+        tools: None,
     }
 }
 

@@ -92,6 +92,9 @@ pub struct McpServer {
     pub name: String,
     pub url: String,
     pub auth: McpAuth,
+    /// The only tools of the server the agent gets, by the server's own
+    /// names; all of them when `None`.
+    pub tools: Option<Vec<String>>,
 }
 
 impl McpServer {

@@ -104,6 +104,10 @@ pub struct AddedServer {
     /// The environment variable that holds the server's bearer token.
     #[serde(default)]
     pub auth_env: Option<String>,
+    /// The only tools the agent gets, by the server's own names. All of them
+    /// when left out.
+    #[serde(default)]
+    pub tools: Option<Vec<String>>,
 }
 
 pub(super) const fn default_history_budget() -> u32 {
@@ -155,6 +159,7 @@ pub(super) fn resolve(servers: &[AddedServer]) -> Result<Vec<McpServer>, String>
                 name: server.name.clone(),
                 url: server.url.clone(),
                 auth,
+                tools: server.tools.clone(),
             })
         })
         .collect()

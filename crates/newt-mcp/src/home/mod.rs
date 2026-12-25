@@ -83,6 +83,7 @@ impl HomeBackend {
                     } else {
                         McpAuth::Bearer(home.token.clone())
                     },
+                    tools: None,
                 };
                 let connected = HomeConnection::connect(&server).await?;
                 let settings = self.declared_settings(&connected)?;

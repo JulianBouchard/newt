@@ -151,6 +151,7 @@ async fn connect(server: Server) -> Toolset {
             name: "app".into(),
             url: format!("http://{address}/mcp"),
             auth: McpAuth::None,
+            tools: None,
         },
         &[],
     )
