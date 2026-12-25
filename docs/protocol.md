@@ -412,7 +412,7 @@ To approve, the app sends the session an event with the id in its `meta`:
 { "id": "approve-1", "text": "Approved.", "policy": "queue", "meta": { "newt/approved": ["9f2c…"] } }
 ```
 
-In the turn that answers this event, the same call runs. The id is a hash of the session, the tool's name and the arguments, so a call with anything changed asks again, and so does a second call: each approval is good for one. A call that a crash interrupted has used up its approval. An approval the turn did not use is gone when it ends. Newt stores nothing in between, so an app that missed the frame gets a new one when the agent tries again. Use `policy: "queue"`: an event that joins a running turn as steering approves nothing. To decline, send an event that says so.
+In the turn that answers this event, the same call runs. The id is a hash of the session, the tool's name and the arguments, so a call with anything changed asks again, and so does a second call: each approval is good for one. A call that a crash interrupted has used up its approval, except with `durability = "glass"`: it keeps no journal, so after a crash the turn starts over from its events, the approval included, and the call can run twice. An approval the turn did not use is gone when it ends. Newt stores nothing in between, so an app that missed the frame gets a new one when the agent tries again. Use `policy: "queue"`: an event that joins a running turn as steering approves nothing. To decline, send an event that says so.
 
 History has to keep what waits for approval, or the agent could not repeat it: an `ephemeral` tool in `approve` is treated as `durable`. No such tool runs while newt compacts a session, and nobody is asked then. A tool that also asks through `input_required` (2.5) needs a second approval for the call that carries the answers, as those change the arguments.
 
@@ -451,7 +451,7 @@ What the handler must do:
 Ordering rules in a model step:
 
 - Outward calls run after all other calls of the step, one at a time.
-- If an outward call fails, the later outward calls of the step are skipped (`Not run: ...`).
+- If an outward call fails, or waits for approval (2.6), the later outward calls of the step are skipped (`Not run: ...`).
 - During compaction no outward call runs.
 - Every tool call, not only outward ones, carries an idempotency key.
 
@@ -563,7 +563,7 @@ When the cursor (`?cursor=` or `Last-Event-ID`) is older than the oldest frame s
 
 `model_call_started` and `model_call_finished` mark the start and end of each model call of the turn, so a client can tell the steps of a turn apart. They carry no prompt or output, and are sent only under `live_stream`.
 
-`retrying` and `gave_up` say what happens to events that got no answer. After `retrying`, newt holds them and tries again, waiting longer each time: `attempts` counts the tries that failed in a row. It also comes when no turn could start, as when the agent core is down, and then there was no `turn_failed`. After `gave_up`, newt won't try again: the events with these `inbox_ids` (each one's `received` frame has it) are used up. That happens after five failed tries by default, and at once when the turn was cancelled. A turn that fails after it did something gets neither: what it did is kept and its events are used up.
+`retrying` and `gave_up` say what happens to events that got no answer. After `retrying`, newt holds them and tries again, waiting longer each time: `attempts` counts the tries that failed in a row. It also comes when no turn could start, as when the agent core is down, and then there was no `turn_failed`. After `gave_up`, newt won't try again: the events with these `inbox_ids` (each one's `received` frame has it) are used up. That happens after five failed tries by default, and at once when the turn was cancelled. Three cases get neither. A turn that fails after it did something keeps what it did, and its events are used up. A turn that newt's own shutdown stopped sends `turn_failed` with `reason: "cancelled"`, and another instance, or newt once it is back, resumes it. Events of a session that has spent its daily budget wait until the next day.
 
 ```
 id: 1
@@ -681,7 +681,7 @@ In every case the session's next event starts a new turn right away, with no ret
 
 This differs from shutdown, which cancels turns through the same token but leaves their events unconsumed so another instance resumes them from the journal.
 
-A turn stops when the model call in progress is interrupted or before the next response's tool calls run (calls still pending in that response are skipped); a tool call already running is not interrupted. A turn that crashed and has not been resumed yet holds no live lease, so cancelling it answers 409; its events are not cancelled by this endpoint.
+A turn stops when the model call in progress is interrupted or before the next response's tool calls run (calls still pending in that response are skipped). A running call of an `ephemeral` tool is dropped; a `durable` or `outward` one is not interrupted. A turn that crashed and has not been resumed yet holds no live lease, so cancelling it answers 409; its events are not cancelled by this endpoint.
 
 ### 5.10 `GET /metrics`
 

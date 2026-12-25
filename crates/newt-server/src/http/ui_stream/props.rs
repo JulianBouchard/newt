@@ -82,7 +82,7 @@ fn frame() -> impl Strategy<Value = Value> {
 }
 
 fn run(frames: &[Value]) -> Vec<Value> {
-    let (mut ui, mut out) = UiStream::start();
+    let (mut ui, mut out) = UiStream::start(41);
     for frame in frames {
         out.extend(ui.push(frame));
     }

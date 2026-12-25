@@ -92,7 +92,7 @@ pub(super) async fn chat(
         ));
     }
     let event = last_user_event(&body)?;
-    accept_event(&state, &agent, &key, &event).await?;
+    let inbox_id = accept_event(&state, &agent, &key, &event).await?.inbox_id;
     let cursor = state
         .store
         .received_seq(&agent, &key, &event.id)
@@ -113,7 +113,7 @@ pub(super) async fn chat(
         shutdown: state.shutdown,
         gap: None,
     };
-    let (ui, first) = UiStream::start();
+    let (ui, first) = UiStream::start(inbox_id);
     let chat = ChatFeed {
         feed,
         ui,

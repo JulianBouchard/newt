@@ -24,9 +24,10 @@ use newt_core::turn::{TurnDeps, TurnFailure, TurnInput, TurnSettings, run_turn};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-/// Asks for one call of `tool`, as it streams when `early` is set.
+/// Calls these tools. The calls are ready while it still streams when `early`
+/// is set.
 struct Asks {
-    tool: &'static str,
+    tools: &'static [&'static str],
     early: bool,
 }
 
@@ -40,19 +41,21 @@ impl Model for Asks {
         if cancel.is_cancelled() {
             return Err(ProviderError::Cancelled);
         }
-        let call = ToolCall {
-            id: "c1".into(),
-            name: self.tool.into(),
+        let calls = self.tools.iter().map(|tool| ToolCall {
+            id: (*tool).into(),
+            name: (*tool).into(),
             arguments: json!({}),
-        };
+        });
         if self.early {
-            on_event(StreamEvent::ToolCallReady(call.clone()));
+            for call in calls.clone() {
+                on_event(StreamEvent::ToolCallReady(call));
+            }
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         Ok(ModelResponse {
             message: Message {
                 role: Role::Assistant,
-                parts: vec![Part::ToolCall(call)],
+                parts: calls.map(Part::ToolCall).collect(),
             },
             usage: Usage::default(),
             stop: StopReason::ToolUse,
@@ -107,22 +110,26 @@ impl EventSink for Quiet {
     fn emit(&self, _event: Event) {}
 }
 
-/// A turn stopped during a call that takes `seconds`: how it ended, and the
-/// outputs its journal has.
-async fn stopped(retention: Retention, early: bool, seconds: u64) -> (TurnFailure, Vec<String>) {
+/// A turn stopped during its calls, which take `seconds`: how it ended, and
+/// the outputs its journal has.
+async fn stopped(
+    tools: &'static [&'static str],
+    early: bool,
+    seconds: u64,
+) -> (TurnFailure, Vec<String>) {
     let stop = CancellationToken::new();
     let journal = Outputs::default();
-    let spec = ToolSpec {
-        name: "slow".into(),
-        description: "Takes a while.".into(),
-        input_schema: json!({ "type": "object" }),
+    let tool = |name: &str, retention| {
+        let spec = ToolSpec {
+            name: name.into(),
+            description: name.into(),
+            input_schema: json!({ "type": "object" }),
+        };
+        ToolDef::new(spec, retention)
     };
     let failure = run_turn(
         &TurnDeps {
-            model: &Asks {
-                tool: "slow",
-                early,
-            },
+            model: &Asks { tools, early },
             host: &Slow {
                 stop: stop.clone(),
                 seconds,
@@ -138,7 +145,10 @@ async fn stopped(retention: Retention, early: bool, seconds: u64) -> (TurnFailur
             cache_key: "ana",
             turn: "t1",
             system: "You look things up.",
-            external_tools: &[ToolDef::new(spec, retention)],
+            external_tools: &[
+                tool("read", Retention::Ephemeral),
+                tool("write", Retention::Durable),
+            ],
             history: &[],
             context: None,
             events: vec![Message::user_text("Look it up.")],
@@ -171,7 +181,7 @@ async fn stopped(retention: Retention, early: bool, seconds: u64) -> (TurnFailur
 #[tokio::test]
 async fn a_stopped_turn_does_not_wait_for_a_call_that_only_reads() {
     for early in [false, true] {
-        let turn = stopped(Retention::Ephemeral, early, 60);
+        let turn = stopped(&["read"], early, 60);
         let (failure, journaled) = tokio::time::timeout(Duration::from_secs(5), turn)
             .await
             .unwrap();
@@ -185,7 +195,20 @@ async fn a_stopped_turn_does_not_wait_for_a_call_that_only_reads() {
 
 #[tokio::test]
 async fn a_stopped_turn_waits_for_a_write_and_keeps_its_output() {
-    let (failure, journaled) = stopped(Retention::Durable, false, 1).await;
+    let (failure, journaled) = stopped(&["write"], false, 1).await;
     assert!(failure.effects);
     assert_eq!(journaled, ["it is done"]);
+}
+
+#[tokio::test]
+async fn a_stopped_turn_starts_no_write_after_the_read_it_dropped() {
+    let turn = stopped(&["read", "write"], true, 60);
+    let (failure, journaled) = tokio::time::timeout(Duration::from_secs(5), turn)
+        .await
+        .unwrap();
+    assert!(!failure.effects);
+    assert_eq!(
+        journaled,
+        ["Not run: the turn was cancelled before this call started."]
+    );
 }

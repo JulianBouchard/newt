@@ -178,7 +178,7 @@ fn id_of(call: &ToolCall) -> String {
 }
 
 #[tokio::test]
-async fn a_call_waits_for_its_approval_and_the_other_calls_of_the_step_run() {
+async fn a_send_that_waits_for_approval_holds_back_the_sends_after_it() {
     let invoice = call("i1", "send_invoice", json!({ "to": "Ana" }));
     let step = step(&[
         pay("p1", 5),
@@ -186,8 +186,40 @@ async fn a_call_waits_for_its_approval_and_the_other_calls_of_the_step_run() {
         call("m1", "send_message", json!({ "text": "Shall I?" })),
     ]);
     let (ran, asked) = turn(&[step], &[], Vec::new(), None).await;
-    assert_eq!(ran, ["m1"]);
+    assert_eq!(ran, NONE, "a message must not report what did not happen");
     assert_eq!(asked, [id_of(&pay("p1", 5)), id_of(&invoice)]);
+}
+
+#[tokio::test]
+async fn a_write_that_waits_for_approval_holds_nothing_back() {
+    let message = call("m1", "send_message", json!({ "text": "Shall I?" }));
+    let (ran, asked) = turn(&[step(&[pay("p1", 5), message])], &[], Vec::new(), None).await;
+    assert_eq!(ran, ["m1"]);
+    assert_eq!(asked, [id_of(&pay("p1", 5))]);
+}
+
+/// A step that called `p1`, as the journal has it after a crash.
+fn journaled(output: Option<ToolOutput>) -> Vec<JournalEntry> {
+    let response = JournalEntry::ModelResponse {
+        call: 0,
+        message: step(&[pay("p1", 5)]),
+        stop: StopReason::ToolUse,
+        usage: Usage::default(),
+    };
+    let output = output.map(|output| JournalEntry::ToolOutput {
+        call_id: "p1".into(),
+        output,
+    });
+    std::iter::once(response).chain(output).collect()
+}
+
+#[tokio::test]
+async fn a_call_from_before_the_tool_needed_approval_is_not_asked_about() {
+    for output in [None, Some(ToolOutput::ok("paid"))] {
+        let (ran, asked) = turn(&[], &[], journaled(output), None).await;
+        assert_eq!(ran, NONE);
+        assert_eq!(asked, NONE, "it may have run already");
+    }
 }
 
 #[tokio::test]
@@ -213,13 +245,7 @@ async fn an_approval_from_another_session_approves_nothing() {
 #[tokio::test]
 async fn a_call_that_a_crash_interrupted_has_used_up_its_approval() {
     let approved = [id_of(&pay("p1", 5))];
-    let crashed = vec![JournalEntry::ModelResponse {
-        call: 0,
-        message: step(&[pay("p1", 5)]),
-        stop: StopReason::ToolUse,
-        usage: Usage::default(),
-    }];
-    let (ran, asked) = turn(&[step(&[pay("p2", 5)])], &approved, crashed, None).await;
+    let (ran, asked) = turn(&[step(&[pay("p2", 5)])], &approved, journaled(None), None).await;
     assert_eq!(ran, NONE, "the first call may have paid already");
     assert_eq!(asked, approved);
 }

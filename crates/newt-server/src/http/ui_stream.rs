@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 
 #[derive(Debug, Default)]
 pub(super) struct UiStream {
+    /// The message this stream answers.
+    inbox_id: i64,
     owner: Option<String>,
     step_open: bool,
     text_open: Option<String>,
@@ -18,8 +20,12 @@ pub(super) struct UiStream {
 }
 
 impl UiStream {
-    pub(super) fn start() -> (Self, Vec<Value>) {
-        (Self::default(), vec![json!({ "type": "start" })])
+    pub(super) fn start(inbox_id: i64) -> (Self, Vec<Value>) {
+        let stream = Self {
+            inbox_id,
+            ..Self::default()
+        };
+        (stream, vec![json!({ "type": "start" })])
     }
 
     pub(super) fn finished(&self) -> bool {
@@ -102,6 +108,11 @@ impl UiStream {
     }
 
     fn accepts(&mut self, frame: &Value) -> bool {
+        if frame["type"] == "gave_up" {
+            return frame["inbox_ids"]
+                .as_array()
+                .is_some_and(|ids| ids.contains(&json!(self.inbox_id)));
+        }
         let Some(turn) = frame["turn"].as_str() else {
             return false;
         };

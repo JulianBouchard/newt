@@ -8,7 +8,7 @@ fn types(chunks: &[Value]) -> Vec<&str> {
 }
 
 fn run(frames: &[Value]) -> Vec<Value> {
-    let (mut ui, mut out) = UiStream::start();
+    let (mut ui, mut out) = UiStream::start(41);
     for frame in frames {
         out.extend(ui.push(frame));
     }
@@ -113,8 +113,16 @@ fn a_failed_turn_reports_the_error_then_finishes() {
 }
 
 #[test]
+fn giving_up_on_the_message_ends_the_stream_though_no_turn_started() {
+    let gave_up = |ids| json!({ "type": "gave_up", "turn": "t1", "inbox_ids": ids });
+    assert_eq!(types(&run(&[gave_up(json!([40]))])), ["start"]);
+    let out = run(&[gave_up(json!([40, 41]))]);
+    assert_eq!(types(&out), ["start", "error", "finish"]);
+}
+
+#[test]
 fn a_tool_output_frame_carries_the_result_and_its_tool_finished_adds_nothing() {
-    let (mut stream, _) = UiStream::start();
+    let (mut stream, _) = UiStream::start(41);
     stream.push(&frame("turn_started", "t1", json!({})));
     stream.push(&frame(
         "tool_started",

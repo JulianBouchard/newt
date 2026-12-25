@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use futures_util::StreamExt;
+
 use super::coalesce::{TextCoalescer, ToolInputs};
 use super::state::TurnState;
 use super::{TurnContext, TurnDeps, TurnError};
-use futures_util::StreamExt;
 
 use crate::event::{Event, EventKind};
 use crate::journal::{Journal, JournalEntry, Replay};

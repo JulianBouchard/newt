@@ -1,7 +1,8 @@
+use super::calls::record_output;
 use crate::approval::approval_id;
 use crate::checkpoint::{CHECKPOINT, Checkpoint};
 use crate::event::{Event, EventKind};
-use crate::journal::Replay;
+use crate::journal::{Journal, Replay};
 use crate::message::ToolCall;
 use crate::sink::EventSink;
 use crate::tools::{END_TURN, EndTurn, Retention, ToolOutput};
@@ -11,8 +12,7 @@ pub(super) const END_TURN_BLOCKED: &str = "Turn not ended: a tool call in this r
 const END_TURN_REPEATED: &str = "Only one end_turn per response; this one was ignored.";
 pub(super) const OUTWARD_SKIPPED: &str =
     "Not run: an earlier outward call in this response failed, so later ones were skipped.";
-pub(super) const OUTWARD_CANCELLED: &str =
-    "Not run: the turn was cancelled before this call started.";
+pub(super) const NOT_STARTED: &str = "Not run: the turn was cancelled before this call started.";
 const CHECKPOINT_OUTSIDE: &str = "Only call checkpoint when newt asks you to compact.";
 const CHECKPOINT_ALONE: &str =
     "Call checkpoint on its own, after your saves have succeeded, not alongside other calls.";
@@ -49,6 +49,7 @@ pub(super) fn plan_calls(
     context: &TurnContext<'_>,
     replay: &Replay,
     sink: &dyn EventSink,
+    journal: &impl Journal,
 ) -> Planned {
     let mut end = None;
     let mut end_slot = None;
@@ -66,16 +67,16 @@ pub(super) fn plan_calls(
                     0,
                 );
             }
-            if context.needs_approval.contains(&call.name)
-                && let Some(refused) = without_approval(call, context, sink)
-            {
-                return Plan::Done(refused, 0);
-            }
+            let may_run = !context.needs_approval.contains(&call.name)
+                || context.approvals.take(&approval_id(context.ids.session, call));
             if let Some(output) = replay.output(&call.id) {
                 if let Some(capability) = context.owner(&call.name) {
                     capability.replayed(call, output);
                 }
                 return Plan::Done(output.clone(), 0);
+            }
+            if !may_run {
+                return Plan::Done(ask_first(call, context, replay, sink, journal), 0);
             }
             if !context.retention.contains_key(&call.name) {
                 return Plan::Done(failure(format!("unknown tool `{}`", call.name)), 0);
@@ -129,32 +130,36 @@ pub(super) fn plan_calls(
     }
 }
 
-/// Uses up the approval of a call. Without one, asks the app for it and
-/// returns what the model is told.
-fn without_approval(
+/// Asks the app to approve a call, and returns what the model is told. The
+/// answer is journaled, so a call without one may have run before the tool
+/// needed approval.
+fn ask_first(
     call: &ToolCall,
     context: &TurnContext<'_>,
+    replay: &Replay,
     sink: &dyn EventSink,
-) -> Option<ToolOutput> {
+    journal: &impl Journal,
+) -> ToolOutput {
     if context.ending.is_compaction() {
-        return Some(failure(NO_APPROVALS_WHILE_COMPACTING));
+        return failure(NO_APPROVALS_WHILE_COMPACTING);
     }
-    let id = approval_id(context.ids.session, call);
-    if context.approvals.take(&id) {
-        return None;
+    if replay.started(&call.id) {
+        return failure(INTERRUPTED);
     }
     sink.emit(Event::now(EventKind::ApprovalNeeded {
         session: context.ids.session.to_owned(),
         turn: context.ids.turn.to_owned(),
         call_id: call.id.clone(),
         name: call.name.clone(),
-        approval: id,
+        approval: approval_id(context.ids.session, call),
         input: call.arguments.clone(),
     }));
     let name = &call.name;
-    Some(failure(format!(
+    let asked = failure(format!(
         "`{name}` needs the person's approval before it runs. Nothing was done yet. They can see this call and approve or decline it: tell them what it would do. Once they approve, call `{name}` again with exactly the same arguments."
-    )))
+    ));
+    record_output(journal, call, &asked);
+    asked
 }
 
 fn plan_checkpoint(
