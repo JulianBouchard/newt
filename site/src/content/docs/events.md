@@ -80,7 +80,7 @@ Timers don't repeat. For something weekly, set the next one when this one goes o
 curl -N localhost:7878/v1/agents/assistant/sessions/ana/live -H "Authorization: Bearer $TOKEN"
 ```
 
-The feed is server-sent events: `received`, `turn_started`, `turn_steered`, `tool_started`, `tool_progress`, `tool_finished`, then `turn_completed` or `turn_failed`. `turn_started` also says which model the turn uses and whether it started the conversation over. If a tool has to [wait for a yes](../extra-servers/#ask-before-a-tool-runs), there's an `approval_needed` too. Apart from that one, frames carry names, counts and timings, never message text, so it's safe to show "searching…" or a typing indicator from it. Resume with `Last-Event-ID` after a disconnect.
+The feed is server-sent events: `received`, `turn_started`, `turn_steered`, `tool_started`, `tool_progress`, `tool_finished`, then `turn_completed` or `turn_failed`. When there's no answer, `retrying` says newt will try again and why it couldn't, like an agent core that's down, and `gave_up` says it won't. `turn_started` also says which model the turn uses and whether it started the conversation over. If a tool has to [wait for a yes](../extra-servers/#ask-before-a-tool-runs), there's an `approval_needed` too. Apart from that one, frames carry names, counts and timings, never message text, so it's safe to show "searching…" or a typing indicator from it. Resume with `Last-Event-ID` after a disconnect.
 
 The person's replies don't come through the feed. They go out through your own tool, like `send_message`, or from the `reply` in [`newt/turn_end`](../agent-core/#do-something-after-each-turn-newtturn_end).
 

@@ -68,6 +68,12 @@ enum Frame {
     TurnFailed {
         error: String,
     },
+    Retrying {
+        error: String,
+    },
+    GaveUp {
+        reason: String,
+    },
     #[serde(other)]
     Other,
 }
@@ -148,6 +154,16 @@ impl<W: Write> Screen<W> {
             Frame::TurnFailed { error } => {
                 self.line(&format!("The turn failed: {error}"))?;
                 self.failure = Some(error);
+            }
+            Frame::Retrying { error } if self.failure.as_ref() == Some(&error) => {
+                self.line("Trying again.")?;
+            }
+            Frame::Retrying { error } => {
+                self.line(&format!("No answer yet: {error}. Trying again."))?;
+            }
+            Frame::GaveUp { reason } => {
+                self.line("newt gave up on it.")?;
+                self.failure = Some(reason);
             }
             Frame::TurnCompleted { turn } => {
                 self.failure = None;

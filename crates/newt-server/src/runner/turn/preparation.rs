@@ -135,7 +135,7 @@ pub(super) async fn ready_turn<B: Backend, M: Model>(
         Ok(prepared) => prepared,
         Err(error) => {
             tracing::error!(%error, agent = %lease.agent, key = %lease.key, "turn preparation failed");
-            retry_later(inner, lease).await?;
+            retry_later(inner, lease, &error.to_string()).await?;
             return Ok(None);
         }
     };
