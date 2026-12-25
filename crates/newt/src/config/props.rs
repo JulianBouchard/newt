@@ -22,6 +22,7 @@ replay_reasoning = true
 
 [models.default]
 chain = ["r"]
+price = { input = 2.5, cached = 0.25, output = 15.0 }
 
 [agents.demo]
 mcp = "http://localhost:4000/mcp"
@@ -31,6 +32,7 @@ live_stream = false
 max_pending_events = 100
 memory = "remember"
 timers = false
+max_dollars_per_day = 2.5
 
 [agents.demo.dry_run]
 add_task = "Added."
@@ -68,6 +70,7 @@ const KEYS: &[(&[&str], &str)] = &[
     (&["routes", "r"], "max_concurrent"),
     (&["routes", "r"], "replay_reasoning"),
     (&["models", "default"], "chain"),
+    (&["models", "default"], "price"),
     (&["agents", "demo"], "mcp"),
     (&["agents", "demo"], "token_env"),
     (&["agents", "demo"], "live_meta"),
@@ -75,6 +78,7 @@ const KEYS: &[(&[&str], &str)] = &[
     (&["agents", "demo"], "max_pending_events"),
     (&["agents", "demo"], "memory"),
     (&["agents", "demo"], "timers"),
+    (&["agents", "demo"], "max_dollars_per_day"),
     (&["agents", "demo"], "dry_run"),
     (&["tracing"], "endpoint"),
     (&["tracing"], "profile"),

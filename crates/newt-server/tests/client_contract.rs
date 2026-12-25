@@ -27,6 +27,7 @@ fn state(pool: PgPool, cap: usize) -> AppState {
         live_meta: Arc::default(),
         live_stream: Arc::default(),
         dry_run: Arc::default(),
+        budgets: Arc::default(),
         metrics: Arc::default(),
     }
 }

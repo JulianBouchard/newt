@@ -53,6 +53,10 @@ pub(crate) async fn run_session<B: Backend, M: Model>(
     result
 }
 
+/// How often a session past its budget is looked at again, in case the
+/// budget was raised.
+const BUDGET_CHECK: std::time::Duration = std::time::Duration::from_mins(5);
+
 async fn retry_later<B: Backend, M: Model>(
     inner: &Inner<B, M>,
     lease: &Lease,
@@ -115,6 +119,18 @@ async fn session_loop<B: Backend, M: Model>(
         {
             return Ok(());
         }
+        if let Some(wait) = inner.budgets.wait(&inner.store, agent, key).await? {
+            tracing::info!(
+                agent,
+                key,
+                "the session has spent its budget for today; its events wait"
+            );
+            inner
+                .store
+                .release_for(&lease, wait.min(BUDGET_CHECK))
+                .await?;
+            return Ok(());
+        }
         if !run_one_turn(inner, &lease, plan, changes).await? {
             return Ok(());
         }
@@ -150,6 +166,28 @@ fn turn_journal<B: Backend, M: Model>(
     )
 }
 
+/// Offers the turn the events that arrive while it runs, without those it
+/// already has.
+fn steering<B: Backend, M: Model>(
+    inner: &Inner<B, M>,
+    lease: &Lease,
+    plan: &TurnPlan,
+    consumed: &[i64],
+    changes: Watch,
+) -> SessionSteering {
+    let steered_before = plan.replay.iter().filter_map(|entry| match entry {
+        JournalEntry::Steered { id, .. } => id.parse::<i64>().ok(),
+        _ => None,
+    });
+    SessionSteering::new(
+        inner.store.clone(),
+        lease.clone(),
+        consumed.iter().copied().chain(steered_before),
+        inbox_watch(inner, &lease.agent, &lease.key),
+        changes,
+    )
+}
+
 async fn run_one_turn<B: Backend, M: Model>(
     inner: &Inner<B, M>,
     lease: &Lease,
@@ -166,17 +204,7 @@ async fn run_one_turn<B: Backend, M: Model>(
     };
     let (reset, new_choice) = apply_choice(&plan.replay, &mut prepared, &mut history)?;
     let (events, lane) = event_messages(&plan.events);
-    let steered_before = plan.replay.iter().filter_map(|entry| match entry {
-        JournalEntry::Steered { id, .. } => id.parse::<i64>().ok(),
-        _ => None,
-    });
-    let steering = SessionSteering::new(
-        inner.store.clone(),
-        lease.clone(),
-        consumed.iter().copied().chain(steered_before),
-        inbox_watch(inner, &lease.agent, &lease.key),
-        changes,
-    );
+    let steering = steering(inner, lease, &plan, &consumed, changes);
     let turn_cancel = inner.turns.child_token();
     let _cancellable =
         inner
@@ -212,6 +240,14 @@ async fn run_one_turn<B: Backend, M: Model>(
         inner.memory(lease),
         inner.timers(lease),
     );
+    let tee = TeeSink {
+        live: &live,
+        observers: &inner.hooks.observers,
+        on_model_call: Some(&count_model_call),
+    };
+    let meter = inner
+        .budgets
+        .meter(&lease.agent, &prepared.settings.model, &tee);
     let result = run_turn(
         &TurnDeps {
             model: &inner.model,
@@ -219,11 +255,7 @@ async fn run_one_turn<B: Backend, M: Model>(
             steering: &steering,
             journal: &journal,
             history: kept,
-            sink: &TeeSink {
-                live: &live,
-                observers: &inner.hooks.observers,
-                on_model_call: Some(&count_model_call),
-            },
+            sink: &meter,
             cancel: &turn_cancel,
         },
         TurnInput {
@@ -241,6 +273,7 @@ async fn run_one_turn<B: Backend, M: Model>(
         &prepared.settings.turn(lane, reset),
     )
     .await;
+    meter.settle(&inner.store, lease).await;
     drop(live);
     live_writer.await?;
     drop(journal);

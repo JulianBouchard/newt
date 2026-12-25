@@ -36,7 +36,7 @@ pub const ERROR_CODES: &[(u16, &[&str])] = &[
     ),
     (413, &["payload_too_large"]),
     (415, &["unsupported_media_type"]),
-    (429, &["inbox_full"]),
+    (429, &["inbox_full", "budget_reached"]),
 ];
 
 pub async fn start(pool: PgPool) -> String {
@@ -53,6 +53,7 @@ pub async fn start(pool: PgPool) -> String {
         live_meta: Arc::default(),
         live_stream: streaming,
         dry_run: Arc::default(),
+        budgets: Arc::default(),
         metrics: Arc::default(),
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

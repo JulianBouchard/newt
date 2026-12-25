@@ -1,3 +1,4 @@
+use newt_server::observe::cache_card::Prices;
 use newt_server::runner::cache_keys::Buckets;
 use newt_server::runner::capabilities::MemoryLevel;
 use serde::Deserialize;
@@ -171,6 +172,9 @@ pub enum RouteProtocol {
 #[serde(deny_unknown_fields)]
 pub struct ModelChain {
     pub chain: Vec<String>,
+    /// What it costs, which `max_dollars_per_day` needs.
+    #[serde(default)]
+    pub price: Option<Prices>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -195,6 +199,9 @@ pub struct Agent {
     /// Give the agent tools to wake its own session later.
     #[serde(default)]
     pub timers: bool,
+    /// What one session may spend on models a day, in dollars.
+    #[serde(default)]
+    pub max_dollars_per_day: Option<f64>,
     /// Set, even empty, its `durable` and `outward` tools are answered and
     /// never called. The table holds the answers, by tool.
     #[serde(default)]

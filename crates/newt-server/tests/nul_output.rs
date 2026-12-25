@@ -88,6 +88,7 @@ async fn a_nul_in_model_output_still_commits_the_turn(pool: PgPool) {
         live_meta: Arc::default(),
         live_stream: Arc::new(["assistant".to_owned()].into()),
         dry_run: Arc::default(),
+        budgets: Arc::default(),
         metrics: Arc::default(),
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

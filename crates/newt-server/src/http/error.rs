@@ -1,6 +1,8 @@
 //! The one JSON shape every error of the HTTP API has:
 //! `{"error": {"code": "...", "message": "..."}}`.
 
+use std::time::Duration;
+
 use axum::Json;
 use axum::extract::Request;
 use axum::http::header::{CONTENT_TYPE, RETRY_AFTER};
@@ -25,6 +27,8 @@ pub(super) enum ApiError {
         message: &'static str,
     },
     InboxFull,
+    /// How long until the session may spend again.
+    BudgetReached(Duration),
     Internal(crate::store::StoreError),
 }
 
@@ -73,6 +77,17 @@ impl IntoResponse for ApiError {
                 "inbox_full",
                 "the session holds too many unconsumed events; retry shortly",
             ),
+            Self::BudgetReached(wait) => {
+                let mut response = error_response(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "budget_reached",
+                    "the session has spent its budget for today; it takes events again at midnight UTC",
+                );
+                response
+                    .headers_mut()
+                    .insert(RETRY_AFTER, HeaderValue::from(wait.as_secs()));
+                response
+            }
             Self::Internal(error) => {
                 tracing::error!(%error, "request failed");
                 error_response(

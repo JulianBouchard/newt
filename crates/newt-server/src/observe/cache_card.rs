@@ -128,11 +128,25 @@ pub struct Miss {
 }
 
 /// Prices in dollars per million tokens.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Prices {
     pub input: f64,
     pub cached: f64,
     pub output: f64,
+}
+
+impl Prices {
+    /// What a call costs, `cached` of its `input` tokens read from the cache.
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "token counts are far below 2^52"
+    )]
+    pub fn dollars(self, input: u64, cached: u64, output: u64) -> f64 {
+        let uncached = input.saturating_sub(cached);
+        (uncached as f64 * self.input + cached as f64 * self.cached + output as f64 * self.output)
+            / 1_000_000.0
+    }
 }
 
 impl std::str::FromStr for Prices {
@@ -188,16 +202,8 @@ impl Totals {
         self.cached as f64 / self.input as f64
     }
 
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "token counts are far below 2^52"
-    )]
     fn cost(&self, prices: Prices) -> f64 {
-        let uncached = self.input.saturating_sub(self.cached);
-        (uncached as f64 * prices.input
-            + self.cached as f64 * prices.cached
-            + self.output as f64 * prices.output)
-            / 1_000_000.0
+        prices.dollars(self.input, self.cached, self.output)
     }
 }
 

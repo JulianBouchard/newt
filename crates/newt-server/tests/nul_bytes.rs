@@ -24,6 +24,7 @@ async fn start(pool: PgPool) -> String {
         live_meta: Arc::default(),
         live_stream: Arc::new(HashSet::from(["assistant".to_owned()])),
         dry_run: Arc::default(),
+        budgets: Arc::default(),
         metrics: Arc::default(),
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

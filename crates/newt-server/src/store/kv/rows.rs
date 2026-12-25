@@ -48,9 +48,23 @@ pub(super) struct SessionRow {
     /// Unconsumed inbox rows, so a sweep need not read every inbox.
     pub pending: i64,
     pub created_at: i64,
+    /// The day of `spent_micros`, in days since 1970.
+    #[serde(default)]
+    pub spent_day: i32,
+    #[serde(default)]
+    pub spent_micros: i64,
 }
 
 impl SessionRow {
+    /// What the session has spent on `day`.
+    pub fn spent(&self, day: i32) -> i64 {
+        if self.spent_day == day {
+            self.spent_micros
+        } else {
+            0
+        }
+    }
+
     pub fn lease_free(&self, now: i64) -> bool {
         self.lease_owner.is_none() || self.lease_expires_at.is_some_and(|at| at < now)
     }

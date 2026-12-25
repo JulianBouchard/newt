@@ -305,6 +305,13 @@ pub trait Storage: std::fmt::Debug + Send + Sync + 'static {
     /// something else since.
     fn timer_fired(&self, fired: DueTimer) -> Owned<()>;
 
+    /// Adds to what the session has spent on `day` (days since 1970, UTC), in
+    /// millionths of a dollar. A new day starts from 0.
+    fn add_spend(&self, agent: &str, key: &str, day: i32, micros: i64) -> Owned<()>;
+
+    /// What the session has spent on `day`; 0 when it does not exist.
+    fn spent(&self, agent: &str, key: &str, day: i32) -> Owned<i64>;
+
     /// Counts a failed compaction and backs the next one off exponentially
     /// from `base_seconds`, at most a day; returns the failures so far.
     fn record_compaction_failure(&self, lease: &Lease, base_seconds: f64) -> Owned<i32>;
@@ -314,6 +321,10 @@ pub trait Storage: std::fmt::Debug + Send + Sync + 'static {
     fn pending_lane(&self, agent: &str, key: &str) -> Owned<Lane>;
 
     fn release(&self, lease: &Lease) -> Owned<()>;
+
+    /// Releases the session and keeps it unclaimed for `pause`, whatever
+    /// arrives. Not counted as a failed attempt.
+    fn release_for(&self, lease: &Lease, pause: Duration) -> Owned<()>;
 
     /// The session's failed attempts so far, while `lease` holds it; 0 when
     /// it no longer does.

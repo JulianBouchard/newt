@@ -68,6 +68,23 @@ The feed is server-sent events: `received`, `turn_started`, `turn_steered`, `too
 
 The person's replies don't come through the feed. They go out through your own tool, like `send_message`, or from the `reply` in [`newt/turn_end`](../agent-core/#do-something-after-each-turn-newtturn_end).
 
+## Cap what a conversation can cost
+
+One conversation that goes in circles can burn a lot of tokens. Tell newt what your models cost and what a session may spend a day, both in dollars:
+
+```toml
+[models.default]
+chain = ["openai"]
+price = { input = 2.5, cached = 0.25, output = 15 }  # per million tokens
+
+[agents.assistant]
+max_dollars_per_day = 2
+```
+
+The turn that goes over still finishes, so nobody's left without an answer halfway. After it, new events get a `429` with `budget_reached`, and you can tell the person to come back tomorrow. Timers and events that were already waiting run then too. The day ends at midnight UTC.
+
+`GET /v1/agents/assistant/sessions/ana` tells you what a session has `spent_today`.
+
 ## Delete a customer's data
 
 `DELETE` removes everything newt stored for the session: its events, timers, history, checkpoints, journal and live feed. Use it when a customer leaves or asks you to erase their data, newt never deletes history on its own. If a turn is running you get a `409`, so try again once it's done.

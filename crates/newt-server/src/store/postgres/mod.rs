@@ -16,6 +16,7 @@ mod notes;
 mod notify;
 mod retention;
 mod sessions;
+mod spend;
 mod timers;
 mod turn_start;
 
@@ -326,6 +327,10 @@ impl Storage for PgStore {
         PgStore::release(self, lease)
     }
 
+    fn release_for(&self, lease: &Lease, pause: Duration) -> Owned<()> {
+        PgStore::release_for(self, lease, pause)
+    }
+
     fn failed_attempts(&self, lease: &Lease) -> Owned<i32> {
         PgStore::failed_attempts(self, lease)
     }
@@ -465,6 +470,15 @@ impl Storage for PgStore {
 
     fn due_timers(&self, limit: i64) -> Owned<Vec<DueTimer>> {
         timers::due_timers(self.pool.clone(), limit)
+    }
+
+    fn add_spend(&self, agent: &str, key: &str, day: i32, micros: i64) -> Owned<()> {
+        let (agent, key) = (agent.to_owned(), key.to_owned());
+        spend::add_spend(self.pool.clone(), agent, key, day, micros)
+    }
+
+    fn spent(&self, agent: &str, key: &str, day: i32) -> Owned<i64> {
+        spend::spent(self.pool.clone(), agent.to_owned(), key.to_owned(), day)
     }
 
     fn timer_fired(&self, fired: DueTimer) -> Owned<()> {

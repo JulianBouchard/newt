@@ -87,8 +87,10 @@ macro_rules! __storage_scenarios {
             timers_are_replaced_by_id_listed_soonest_first_and_capped,
             a_due_timer_stays_until_its_event_is_accepted,
             each_session_offers_one_due_timer_at_a_time,
+            spending_adds_up_within_a_day,
             a_failed_compaction_backs_off,
             a_failed_turn_backs_the_session_off,
+            a_paused_session_is_left_alone_until_the_pause_is_over,
             cancel_requests_reach_the_owner_and_its_heartbeat,
             the_lane_follows_the_most_urgent_pending_event,
             sessions_needing_work_come_oldest_event_first,
@@ -784,6 +786,25 @@ pub async fn a_due_timer_stays_until_its_event_is_accepted(make: Make) {
     assert_eq!(timer_ids(&store, "k").await, NONE);
 }
 
+pub async fn spending_adds_up_within_a_day(make: Make) {
+    let store = store(make);
+    store.add_spend(A, "nobody", 20_000, 5).await.unwrap();
+    assert_eq!(store.spent(A, "nobody", 20_000).await.unwrap(), 0);
+
+    for key in ["k", "other"] {
+        accept(&store, key, "e1").await;
+    }
+    assert_eq!(store.spent(A, "k", 20_000).await.unwrap(), 0);
+    store.add_spend(A, "k", 20_000, 5).await.unwrap();
+    store.add_spend(A, "k", 20_000, 7).await.unwrap();
+    assert_eq!(store.spent(A, "k", 20_000).await.unwrap(), 12);
+    assert_eq!(store.spent(A, "other", 20_000).await.unwrap(), 0);
+
+    assert_eq!(store.spent(A, "k", 20_001).await.unwrap(), 0);
+    store.add_spend(A, "k", 20_001, 3).await.unwrap();
+    assert_eq!(store.spent(A, "k", 20_001).await.unwrap(), 3);
+}
+
 pub async fn each_session_offers_one_due_timer_at_a_time(make: Make) {
     let store = store(make);
     for (key, id, due_at) in [
@@ -843,6 +864,22 @@ pub async fn a_failed_turn_backs_the_session_off(make: Make) {
             .lease_owner,
         None
     );
+}
+
+pub async fn a_paused_session_is_left_alone_until_the_pause_is_over(make: Make) {
+    let store = store(make);
+    accept(&store, "k", "e1").await;
+    let lease = claim(&store, "k", "one").await;
+    store.release_for(&lease, TTL).await.unwrap();
+    accept(&store, "k", "e2").await;
+    assert!(try_claim(&store, "k", "two", TTL).await.is_none());
+    assert_eq!(store.sessions_needing_work(10).await.unwrap(), []);
+
+    accept(&store, "other", "e1").await;
+    let lease = claim(&store, "other", "one").await;
+    store.release_for(&lease, Duration::ZERO).await.unwrap();
+    let lease = claim(&store, "other", "two").await;
+    assert_eq!(store.failed_attempts(&lease).await.unwrap(), 0);
 }
 
 pub async fn cancel_requests_reach_the_owner_and_its_heartbeat(make: Make) {
