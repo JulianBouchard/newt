@@ -460,6 +460,8 @@ Authentication is the same bearer token. Agent and session key are in the path.
 | `GET /v1/agents/{agent}/sessions/{key}` | Session status. |
 | `GET /v1/agents/{agent}/sessions/{key}/live` | Server-sent events for the session. |
 | `GET /v1/agents/{agent}/sessions/{key}/history` | The session's history. |
+| `POST`, `GET /v1/agents/{agent}/sessions/{key}/timers` | Set a timer, or list them (5.11). |
+| `DELETE /v1/agents/{agent}/sessions/{key}/timers/{id}` | Delete a timer (5.11). |
 | `POST /v1/agents/{agent}/sessions/{key}/fork` | A new session that starts with this one's history. |
 | `DELETE /v1/agents/{agent}/sessions/{key}` | Delete the session and everything stored for it. |
 | `GET /healthz` | Load and readiness (5.8). No auth. |
@@ -478,11 +480,13 @@ Every error of this API, from a handler or from the framework (unknown route, wr
 | 400 | `invalid_request` | Bad body, id, text or session key, or a NUL character anywhere in them (Postgres cannot store it). |
 | 401 | `unauthorized` | Missing or wrong token, or unknown agent. |
 | 404 | `not_found` | No such session or route. |
+| 404 | `timer_not_found` | `DELETE` on a timer the session does not hold (5.11). |
 | 405 | `method_not_allowed` | Wrong method for the path. |
 | 409 | `event_id_conflict` | An event id reused with different content (5.1). |
 | 409 | `turn_not_running` | `cancel` when no turn is running, or the `turn` given is not the running one (5.9). |
 | 409 | `session_running` | `DELETE` on a session that is running a turn. |
 | 409 | `session_exists` | `fork` onto a session that already exists. |
+| 409 | `too_many_timers` | The session already holds 100 timers (5.11). |
 | 409 | `live_frames_gone` | `chat` accepted the message but its live frames were already deleted. |
 | 413 | `payload_too_large` | Body over 2 MiB. |
 | 415 | `unsupported_media_type` | |
@@ -519,7 +523,7 @@ A session holds at most `[agents.<name>] max_pending_events` unconsumed events (
 { "lease_owner": "host-1234-0198f2a4", "lease_epoch": 3, "pending_events": 0, "history_entries": 12, "live_seq": 9 }
 ```
 
-`lease_owner` is `null` when no runner holds the session. 404 if the session has never received an event.
+`lease_owner` is `null` when no runner holds the session. 404 if the session has never received an event or a timer.
 
 ### 5.3 `GET .../live`
 
@@ -575,7 +579,7 @@ Newt creates the session with a copy of the history and checkpoints up to the cu
 
 ### 5.6 `DELETE .../sessions/{key}`
 
-Deletes the session with its pending events, history, checkpoints, journal and live feed. Newt never deletes history on its own. Status 204 on success, 404 if there is no such session, 409 while a runner holds the session's lease (a turn is running or about to). Retry a 409 after the turn ends. An event sent after the delete starts a new, empty session under the same key.
+Deletes the session with its pending events, timers, history, checkpoints, journal and live feed. Newt never deletes history on its own. Status 204 on success, 404 if there is no such session, 409 while a runner holds the session's lease (a turn is running or about to). Retry a 409 after the turn ends. An event sent after the delete starts a new, empty session under the same key.
 
 ### 5.7 `POST .../chat`
 
@@ -665,6 +669,30 @@ Prometheus text format (`text/plain; version=0.0.4`). No auth, like `/healthz`: 
 | `newt_max_sessions` | gauge | `[runner] max_sessions`. |
 | `newt_oldest_wait_seconds` | gauge | How long the longest-waiting session has waited. |
 | `newt_slot_wait_seconds` | histogram | Time from a session's wake to getting a turn slot (buckets 1 ms to 120 s). |
+
+### 5.11 Timers
+
+A timer is an event that arrives later. Set one with `POST .../timers`: an event's fields (5.1) plus `due_at`.
+
+```json
+{ "id": "check-in", "due_at": "2027-01-04T09:00:00+01:00", "text": "Ask how the first week went.", "kind": "signal", "priority": "background" }
+```
+
+| Request | Answer |
+|---|---|
+| `POST .../timers` | 200 with the timer. The same `id` again replaces the timer. The session is created if it does not exist. |
+| `GET .../timers` | 200 with `{ "timers": [...] }`, soonest first. |
+| `DELETE .../timers/{id}` | 204, or 404 `timer_not_found`. |
+
+`due_at` is RFC 3339 with an offset. `id` is 1 to 200 bytes without a `/`. A session holds at most 100 timers; one more is refused with 409 `too_many_timers`.
+
+Once a timer is due, newt accepts its event into the session's inbox and deletes the timer. From there it is like any event: it waits for a running turn (or joins it, with `steer`), and failed turns are retried and end as dead letters. Timers go off within about a second of `due_at`, or as soon as newt is running again if it was down. If the inbox is full, the timer waits for room.
+
+A timer goes off once. The event's id is `timer/{id}/{due_at in ms}/{hash of its content}`, so a crash halfway, or several instances firing the same timer, add one event. Setting a timer again after it went off, with the same time and content, does nothing for as long as newt keeps the consumed event.
+
+There are no repeating timers: set the next one when this one goes off. Deleting a session deletes its timers, and a fork does not copy them.
+
+An agent with `timers = true` in `server.toml` gets two tools for its own session, `set_timer` (a note, and a time or a number of minutes) and `cancel_timer`. Each of its turns opens with the time in UTC and the timers it has set. Its timers have ids starting with `agent-`, and arrive as `signal` events with `policy` `queue`, `priority` `background` and `meta` `{ "timer": { "id", "note" } }`. The agent sees and cancels only its own timers; your app sees all of them.
 
 ## 6. How a turn ends
 

@@ -12,6 +12,7 @@ mod maintenance;
 mod notes_review;
 pub(crate) mod sinks;
 pub(crate) mod steering;
+mod timers;
 mod turn;
 mod wakeups;
 
@@ -132,6 +133,8 @@ pub(crate) struct Inner<B, M> {
     pub(crate) hooks: Hooks,
     pub(crate) notifications: Topics,
     pub(crate) live_stream: HashSet<String>,
+    pub(crate) live_meta: HashSet<String>,
+    timers: HashSet<String>,
     memory: HashMap<String, MemoryLevel>,
     slots: Slots,
     tasks: TaskTracker,
@@ -159,6 +162,13 @@ impl<B, M> Inner<B, M> {
     pub(crate) fn memory(&self, lease: &Lease) -> Vec<Box<dyn Capability>> {
         self.memory_level(&lease.agent)
             .capabilities(&self.store, lease)
+    }
+
+    /// The timer tools over the leased session, for an agent that has them.
+    pub(crate) fn timers(&self, lease: &Lease) -> Option<Box<dyn Capability>> {
+        self.timers
+            .contains(&lease.agent)
+            .then(|| capabilities::timers(&self.store, lease))
     }
 }
 
@@ -212,6 +222,8 @@ pub struct RunnerBuilder<B, M> {
     hooks: Hooks,
     notifications: Topics,
     live_stream: HashSet<String>,
+    live_meta: HashSet<String>,
+    timers: HashSet<String>,
     memory: HashMap<String, MemoryLevel>,
 }
 
@@ -274,6 +286,20 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
         self
     }
 
+    /// The agents whose `received` live frames carry the event's `meta`.
+    #[must_use]
+    pub fn live_meta(mut self, agents: HashSet<String>) -> Self {
+        self.live_meta = agents;
+        self
+    }
+
+    /// The agents that get the timer tools.
+    #[must_use]
+    pub fn timers(mut self, agents: HashSet<String>) -> Self {
+        self.timers = agents;
+        self
+    }
+
     /// Each agent's memory; [`MemoryLevel::Remember`] for an agent left out.
     #[must_use]
     pub fn memory(mut self, levels: HashMap<String, MemoryLevel>) -> Self {
@@ -290,6 +316,8 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
             hooks,
             notifications,
             live_stream,
+            live_meta,
+            timers,
             memory,
         } = self;
         let owner = format!(
@@ -309,6 +337,8 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
                 hooks,
                 notifications,
                 live_stream,
+                live_meta,
+                timers,
                 memory,
                 slots: Slots::new(config),
                 tasks: TaskTracker::new(),
@@ -339,6 +369,8 @@ impl<B: Backend, M: Model + 'static> Runner<B, M> {
             },
             notifications: Topics::default(),
             live_stream: HashSet::new(),
+            live_meta: HashSet::new(),
+            timers: HashSet::new(),
             memory: HashMap::new(),
         }
     }

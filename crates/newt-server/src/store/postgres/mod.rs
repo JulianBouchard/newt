@@ -16,6 +16,7 @@ mod notes;
 mod notify;
 mod retention;
 mod sessions;
+mod timers;
 mod turn_start;
 
 use std::collections::HashMap;
@@ -34,6 +35,7 @@ use super::cancel::CancelRequest;
 use super::checkpoints::CompactionState;
 use super::fork::{Fork, ForkError, HistoryEntry};
 use super::retention::{Deleted, Pruned, Retention};
+use super::timers::{DueTimer, SetTimerError, Timer};
 use super::turn_start::{Begun, NextTurn};
 use super::{
     AcceptError, Accepted, Connections, InboundEvent, LiveDetail, LiveEvent, Notifications,
@@ -446,5 +448,26 @@ impl Storage for PgStore {
 
     fn set_notes(&self, lease: &Lease, notes: Notes) -> Owned<(), CommitError> {
         notes::set_notes(self.pool.clone(), lease.clone(), notes)
+    }
+
+    fn set_timer(&self, agent: &str, key: &str, timer: Timer) -> Owned<(), SetTimerError> {
+        timers::set_timer(self.pool.clone(), agent.to_owned(), key.to_owned(), timer)
+    }
+
+    fn timers(&self, agent: &str, key: &str) -> Owned<Vec<Timer>> {
+        timers::timers(self.pool.clone(), agent.to_owned(), key.to_owned())
+    }
+
+    fn delete_timer(&self, agent: &str, key: &str, id: &str) -> Owned<bool> {
+        let (agent, key, id) = (agent.to_owned(), key.to_owned(), id.to_owned());
+        timers::delete_timer(self.pool.clone(), agent, key, id)
+    }
+
+    fn due_timers(&self, limit: i64) -> Owned<Vec<DueTimer>> {
+        timers::due_timers(self.pool.clone(), limit)
+    }
+
+    fn timer_fired(&self, fired: DueTimer) -> Owned<()> {
+        timers::timer_fired(self.pool.clone(), fired)
     }
 }

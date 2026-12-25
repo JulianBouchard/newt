@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use proptest::prelude::*;
 use reqwest::Method;
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::PgPool;
 use support::*;
 
@@ -42,7 +42,17 @@ async fn arbitrary_event_bodies_never_fail_the_server_and_every_refusal_has_the_
 async fn arbitrary_paths_never_fail_the_server_on_any_route(pool: PgPool) {
     let base = start(pool).await;
     let client = reqwest::Client::new();
-    let routes = ["events", "cancel", "chat", "live", "history", "fork", ""];
+    let routes = [
+        "/events",
+        "/cancel",
+        "/chat",
+        "/live",
+        "/history",
+        "/fork",
+        "/timers",
+        "/timers/t",
+        "",
+    ];
     let methods = [Method::GET, Method::POST, Method::DELETE, Method::PUT];
     let cases = samples((
         segment(),
@@ -52,11 +62,7 @@ async fn arbitrary_paths_never_fail_the_server_on_any_route(pool: PgPool) {
         event_body(),
     ));
     for (agent, key, route, method, body) in cases {
-        let path = if route == 6 {
-            String::new()
-        } else {
-            format!("/{}", routes[route])
-        };
+        let path = routes[route];
         let url = format!("{base}/v1/agents/{agent}/sessions/{key}{path}");
         let (status, answer) = send(
             &client,
@@ -122,6 +128,33 @@ async fn a_token_opens_exactly_its_own_agent(pool: PgPool) {
         );
         assert_eq!(status == 202, valid, "{agent} {header:?} -> {status}");
         assert!(valid || status == 401, "{agent} {header:?} -> {status}");
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn arbitrary_timers_never_fail_the_server(pool: PgPool) {
+    let base = start(pool).await;
+    let client = reqwest::Client::new();
+    let url = format!("{base}/v1/agents/assistant/sessions/s/timers");
+    let due_at = prop_oneof![
+        2 => proptest::sample::select(vec![
+            "0000-01-01T00:00:00Z",
+            "9999-12-31T23:59:59.999999999Z",
+            "9999-12-31T23:59:59-23:59",
+            "2027-02-29T09:00:00Z",
+            "2027-01-04T09:00:00",
+        ])
+        .prop_map(Value::from),
+        1 => json_value(),
+    ];
+    for (id, text, due_at, meta) in samples((weird_text(), weird_text(), due_at, json_value())) {
+        let body = json!({ "id": id, "text": text, "due_at": due_at, "meta": meta }).to_string();
+        for (method, body) in [(Method::POST, body.into_bytes()), (Method::GET, Vec::new())] {
+            let (status, answer) =
+                send(&client, method, &url, Some("secret"), None, body.clone()).await;
+            let label = String::from_utf8_lossy(&body[..body.len().min(200)]).into_owned();
+            assert_contract(&label, status, &answer);
+        }
     }
 }
 

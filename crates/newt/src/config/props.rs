@@ -30,6 +30,7 @@ live_meta = false
 live_stream = false
 max_pending_events = 100
 memory = "remember"
+timers = false
 
 [tracing]
 endpoint = "https://example.test/traces"
@@ -70,6 +71,7 @@ const KEYS: &[(&[&str], &str)] = &[
     (&["agents", "demo"], "live_stream"),
     (&["agents", "demo"], "max_pending_events"),
     (&["agents", "demo"], "memory"),
+    (&["agents", "demo"], "timers"),
     (&["tracing"], "endpoint"),
     (&["tracing"], "profile"),
     (&["tracing"], "headers_env"),

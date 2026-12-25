@@ -14,6 +14,9 @@ pub(super) const JOURNAL: u8 = b'j';
 pub(super) const LIVE: u8 = b'l';
 pub(super) const TURN_END: u8 = b't';
 pub(super) const NOTES: u8 = b'm';
+pub(super) const TIMER: u8 = b'r';
+/// Timers in the order they are due.
+pub(super) const TIMER_DUE: u8 = b'd';
 /// Counters, under their own tag `n`.
 pub(super) const INBOX_IDS: &[u8] = b"n/inbox";
 pub(super) const TURN_END_IDS: &[u8] = b"n/turn_end";
@@ -63,6 +66,21 @@ pub(super) fn journal_turn(agent: &str, key: &str, turn_id: &str) -> Vec<u8> {
 pub(super) fn journal(agent: &str, key: &str, turn_id: &str, seq: i32) -> Vec<u8> {
     let mut out = journal_turn(agent, key, turn_id);
     push_i32(&mut out, seq);
+    out
+}
+
+pub(super) fn timer(agent: &str, key: &str, id: &str) -> Vec<u8> {
+    let mut out = session(TIMER, agent, key);
+    out.extend_from_slice(id.as_bytes());
+    out
+}
+
+pub(super) fn timer_due(due_ms: i64, agent: &str, key: &str, id: &str) -> Vec<u8> {
+    let mut out = vec![TIMER_DUE];
+    push_i64(&mut out, due_ms);
+    push_text(&mut out, agent);
+    push_text(&mut out, key);
+    out.extend_from_slice(id.as_bytes());
     out
 }
 

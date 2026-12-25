@@ -44,6 +44,7 @@ pub(crate) async fn compact_if_over_budget<B: Backend, M: Model>(
             turn_id: &turn_id,
         },
         inner.memory(lease),
+        inner.timers(lease),
     );
     let result = run_turn(
         &TurnDeps {

@@ -19,6 +19,7 @@ use crate::sessions::{CommitError, Lease, TurnCommit};
 use crate::store::cancel::CancelRequest;
 use crate::store::fork::{Fork, ForkError};
 use crate::store::retention::{Deleted, Retention};
+use crate::store::timers::{DueTimer, MAX_TIMERS, SetTimerError, Timer};
 use crate::store::turn_start::NextTurn;
 use crate::store::{AcceptError, InboundEvent, LiveDetail, Notified, Store};
 use newt_core::checkpoint::Checkpoint;
@@ -83,6 +84,9 @@ macro_rules! __storage_scenarios {
             a_reset_turn_starts_the_conversation_over,
             compaction_writes_a_checkpoint_the_history_starts_from,
             notes_are_written_under_the_lease_and_follow_forks_and_deletes,
+            timers_are_replaced_by_id_listed_soonest_first_and_capped,
+            a_due_timer_stays_until_its_event_is_accepted,
+            each_session_offers_one_due_timer_at_a_time,
             a_failed_compaction_backs_off,
             a_failed_turn_backs_the_session_off,
             cancel_requests_reach_the_owner_and_its_heartbeat,
@@ -694,6 +698,113 @@ pub async fn notes_are_written_under_the_lease_and_follow_forks_and_deletes(make
     );
     assert_eq!(store.notes(A, "k").await.unwrap(), Notes::default());
     assert_eq!(store.notes(A, "f").await.unwrap(), notes);
+}
+
+fn timer(id: &str, due_at: &str) -> Timer {
+    serde_json::from_value(json!({ "id": id, "due_at": due_at, "text": id })).unwrap()
+}
+
+const NONE: [&str; 0] = [];
+const LONG_AGO: &str = "2026-01-01T09:00:00Z";
+const FAR_AHEAD: &str = "2199-01-01T09:00:00Z";
+
+async fn timer_ids(store: &Store, key: &str) -> Vec<String> {
+    let timers = store.timers(A, key).await.unwrap();
+    timers.into_iter().map(|timer| timer.id).collect()
+}
+
+pub async fn timers_are_replaced_by_id_listed_soonest_first_and_capped(make: Make) {
+    let store = store(make);
+    assert_eq!(timer_ids(&store, "k").await, NONE);
+    let late = timer("late", "2199-01-02T09:00:00+01:00");
+    store.set_timer(A, "k", late.clone()).await.unwrap();
+    store
+        .set_timer(A, "k", timer("soon", FAR_AHEAD))
+        .await
+        .unwrap();
+    assert_eq!(timer_ids(&store, "k").await, ["soon", "late"]);
+    assert_eq!(store.timers(A, "k").await.unwrap()[1], late);
+    let status = store.session_status(A, "k").await.unwrap().unwrap();
+    assert_eq!(status.pending_events, 0);
+
+    let sooner = timer("late", "2198-01-01T09:00:00Z");
+    store.set_timer(A, "k", sooner).await.unwrap();
+    assert_eq!(timer_ids(&store, "k").await, ["late", "soon"]);
+    assert_eq!(store.due_timers(10).await.unwrap(), []);
+
+    for extra in 2..MAX_TIMERS {
+        store
+            .set_timer(A, "k", timer(&format!("t{extra}"), FAR_AHEAD))
+            .await
+            .unwrap();
+    }
+    assert!(matches!(
+        store.set_timer(A, "k", timer("more", FAR_AHEAD)).await,
+        Err(SetTimerError::Full)
+    ));
+    store
+        .set_timer(A, "k", timer("soon", FAR_AHEAD))
+        .await
+        .unwrap();
+
+    assert!(store.delete_timer(A, "k", "soon").await.unwrap());
+    assert!(!store.delete_timer(A, "k", "soon").await.unwrap());
+    store
+        .set_timer(A, "k", timer("more", FAR_AHEAD))
+        .await
+        .unwrap();
+}
+
+pub async fn a_due_timer_stays_until_its_event_is_accepted(make: Make) {
+    let store = store(make);
+    let first = timer("check", LONG_AGO);
+    store.set_timer(A, "k", first.clone()).await.unwrap();
+    let due = DueTimer {
+        agent: A.to_owned(),
+        key: "k".to_owned(),
+        timer: first.clone(),
+    };
+    assert_eq!(
+        store.due_timers(10).await.unwrap(),
+        std::slice::from_ref(&due)
+    );
+    assert_eq!(
+        store.due_timers(10).await.unwrap(),
+        std::slice::from_ref(&due)
+    );
+
+    let again = timer("check", FAR_AHEAD);
+    store.set_timer(A, "k", again.clone()).await.unwrap();
+    store.timer_fired(due.clone()).await.unwrap();
+    assert_eq!(store.timers(A, "k").await.unwrap(), [again]);
+
+    store.set_timer(A, "k", first).await.unwrap();
+    store.timer_fired(due).await.unwrap();
+    assert_eq!(store.due_timers(10).await.unwrap(), []);
+    assert_eq!(timer_ids(&store, "k").await, NONE);
+}
+
+pub async fn each_session_offers_one_due_timer_at_a_time(make: Make) {
+    let store = store(make);
+    for (key, id, due_at) in [
+        ("a", "a2", "2026-01-03T09:00:00Z"),
+        ("a", "a1", "2026-01-02T09:00:00Z"),
+        ("b", "b1", LONG_AGO),
+        ("c", "c1", "2026-01-04T09:00:00Z"),
+        ("d", "d1", FAR_AHEAD),
+    ] {
+        store.set_timer(A, key, timer(id, due_at)).await.unwrap();
+    }
+    let ids =
+        |due: Vec<DueTimer>| -> Vec<String> { due.into_iter().map(|due| due.timer.id).collect() };
+    assert_eq!(ids(store.due_timers(10).await.unwrap()), ["b1", "a1", "c1"]);
+    assert_eq!(ids(store.due_timers(2).await.unwrap()), ["b1", "a1"]);
+
+    assert_eq!(
+        store.delete_session(A, "b").await.unwrap(),
+        Deleted::Deleted
+    );
+    assert_eq!(ids(store.due_timers(10).await.unwrap()), ["a1", "c1"]);
 }
 
 pub async fn a_failed_compaction_backs_off(make: Make) {

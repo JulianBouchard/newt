@@ -4,7 +4,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
-Make the newt that fits: `newt loadout` and the [Customize page](https://newt.julianbouchard.com/customize/) turn a choice of memory, store, durability, recovery and observability into a `server.toml` and the binary for it. And newt does more with the same machine at every durability setting, with the same guarantees. Configs, the event API and the database are unchanged.
+Make the newt that fits: `newt loadout` and the [Customize page](https://newt.julianbouchard.com/customize/) turn a choice of memory, store, durability, recovery and observability into a `server.toml` and the binary for it. And newt does more with the same machine at every durability setting, with the same guarantees. Configs and the event API stay compatible.
 
 ### Added
 
@@ -16,6 +16,9 @@ Make the newt that fits: `newt loadout` and the [Customize page](https://newt.ju
 - **`[agents.<name>] memory`** picks what an agent keeps beyond its conversation: `"remember"`, the default and what newt did before; `"none"`; `"notes"`, a `memory` tool that edits a profile of the person and notes on them, at most 1,375 and 2,200 characters, kept outside history. Every checkpoint carries the notes word for word, so compaction never rewrites them, and they reach the prompt only with a checkpoint, so the cached prefix holds. Notes belong to one session, so one person's never reach another's. Or `"notes+"`: `notes`, a `search_history` tool over the whole conversation, compacted parts included, and a review of the notes every ten turns, which costs model calls and keeps nothing but the notes.
   - **Library users:** `RunnerBuilder::memory` and `MemoryLevel`; `Storage::{notes, set_notes, conversation}`, which a store in a mod now has to implement (the storage contract covers all three); `Checkpoint::notes`.
 - **redb in the released binaries and the image**, so `[database] redb` needs no build of your own. sled still does: `newt build --features sled`, which no longer needs a mod.
+
+- **Timers: an event that arrives later.** `POST .../timers` takes an event with a `due_at`, and newt puts it in the session's inbox when it is time: once, also across crashes and several instances, and after a downtime as soon as newt is back. The same `id` replaces a timer; `GET` lists them and `DELETE` cancels one. With `[agents.<name>] timers = true` the agent gets `set_timer` and `cancel_timer` and can wake its own session, and its turns open with the time. Timers go off once; there are no repeating ones. Migration `0012` adds the `session_timers` table.
+  - **Library users:** `Storage::{set_timer, timers, delete_timer, due_timers, timer_fired}`, which a store in a mod now has to implement (the storage contract covers them); `RunnerBuilder::{timers, live_meta}`; `newt_capabilities::timers`.
 
 ### Changed
 

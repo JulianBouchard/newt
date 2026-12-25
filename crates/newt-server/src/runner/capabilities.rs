@@ -9,16 +9,19 @@ use newt_capabilities::history_search::{HistorySearch, HistorySource};
 use newt_capabilities::memory::Memory;
 use newt_capabilities::notes::{NotesStore, NotesTool};
 use newt_capabilities::skills::{SkillSource, Skills};
+use newt_capabilities::timers::{AgentTimer, TimerStore, Timers};
 use newt_capabilities::workspace::Pages;
 use newt_core::capability::Capability;
 use newt_core::message::{Message, ToolCall};
 use newt_core::notes::Notes;
 use newt_core::tools::{ToolDef, ToolOutput};
 use serde::Deserialize;
+use serde_json::json;
 
 use crate::backend::Prepared;
 use crate::sessions::{CommitError, Lease};
-use crate::store::Store;
+use crate::store::timers::{SetTimerError, Timer};
+use crate::store::{InboundKind, Policy, Priority, Store};
 
 /// What an agent keeps between turns beyond its conversation: its `memory`
 /// setting in the server config.
@@ -66,8 +69,8 @@ impl MemoryLevel {
     }
 }
 
-/// One session in the store: its history to search, and its notes, written
-/// under the turn's lease.
+/// One session in the store: its history to search, its timers, and its
+/// notes, written under the turn's lease.
 struct LeasedSession {
     store: Store,
     lease: Lease,
@@ -116,6 +119,88 @@ impl NotesStore for LeasedSession {
     }
 }
 
+/// The timer tools over the leased session.
+pub(crate) fn timers(store: &Store, lease: &Lease) -> Box<dyn Capability> {
+    Box::new(Timers::new(LeasedSession {
+        store: store.clone(),
+        lease: lease.clone(),
+    }))
+}
+
+/// Sets the agent's timers apart from the application's: the agent sees and
+/// cancels only its own.
+const AGENT_TIMER: &str = "agent-";
+
+impl TimerStore for LeasedSession {
+    fn list(&self) -> BoxFuture<'_, Result<Vec<AgentTimer>, String>> {
+        Box::pin(async move {
+            let timers = self
+                .store
+                .timers(&self.lease.agent, &self.lease.key)
+                .await
+                .map_err(|error| {
+                    tracing::warn!(agent = %self.lease.agent, key = %self.lease.key, %error, "reading timers failed");
+                    "newt could not read your timers.".to_owned()
+                })?;
+            Ok(timers.iter().filter_map(agent_timer).collect())
+        })
+    }
+
+    fn set(&self, timer: AgentTimer) -> BoxFuture<'_, Result<(), String>> {
+        let timer = Timer {
+            id: format!("{AGENT_TIMER}{}", timer.id),
+            due_at: timer.due_at,
+            kind: InboundKind::Signal,
+            policy: Policy::Queue,
+            priority: Priority::Background,
+            text: format!(
+                "A timer you set went off: {}\n\nThings may have changed since you set it, so check before you act. If nothing is left to do, do nothing.",
+                timer.note
+            ),
+            meta: Some(json!({ "timer": { "id": timer.id, "note": timer.note } })),
+        };
+        Box::pin(async move {
+            match self
+                .store
+                .set_timer(&self.lease.agent, &self.lease.key, timer)
+                .await
+            {
+                Ok(()) => Ok(()),
+                Err(error @ SetTimerError::Full) => Err(format!("{error}; cancel one first.")),
+                Err(SetTimerError::Store(error)) => {
+                    tracing::warn!(agent = %self.lease.agent, key = %self.lease.key, %error, "setting a timer failed");
+                    Err("newt could not set the timer.".to_owned())
+                }
+            }
+        })
+    }
+
+    fn cancel(&self, id: String) -> BoxFuture<'_, Result<bool, String>> {
+        Box::pin(async move {
+            self.store
+                .delete_timer(
+                    &self.lease.agent,
+                    &self.lease.key,
+                    &format!("{AGENT_TIMER}{id}"),
+                )
+                .await
+                .map_err(|error| {
+                    tracing::warn!(agent = %self.lease.agent, key = %self.lease.key, %error, "cancelling a timer failed");
+                    "newt could not cancel the timer.".to_owned()
+                })
+        })
+    }
+}
+
+/// The timer as the agent set it; `None` for one the application set.
+fn agent_timer(timer: &Timer) -> Option<AgentTimer> {
+    Some(AgentTimer {
+        id: timer.id.strip_prefix(AGENT_TIMER)?.to_owned(),
+        due_at: timer.due_at,
+        note: timer.meta.as_ref()?["timer"]["note"].as_str()?.to_owned(),
+    })
+}
+
 /// The turn a capability is built for.
 #[derive(Debug, Clone, Copy)]
 pub struct TurnScope<'a> {
@@ -135,13 +220,14 @@ pub trait CapabilitySource: Send + Sync {
 
 impl<H: SkillSource> Prepared<H> {
     /// What the agent's turns can do beyond the turn itself: its pages, its
-    /// memory, its skills, then what each source adds. The page index opens
+    /// memory, its timers, its skills, then what each source adds. The page index opens
     /// a turn only when the agent can read pages.
     pub(crate) fn capabilities(
         &self,
         sources: &[Arc<dyn CapabilitySource>],
         turn: TurnScope<'_>,
         memory: Vec<Box<dyn Capability>>,
+        timers: Option<Box<dyn Capability>>,
     ) -> TurnCapabilities<'_> {
         let index_wait = if self.settings.builtin_tools.offers("read_file") {
             self.settings.page_index_wait
@@ -151,6 +237,7 @@ impl<H: SkillSource> Prepared<H> {
         TurnCapabilities {
             pages: Pages::new(self.workspace.clone(), index_wait),
             memory,
+            timers,
             skills: (!self.skills.is_empty()).then(|| Skills::new(&self.skills, &self.host)),
             added: sources
                 .iter()
@@ -164,6 +251,7 @@ impl<H: SkillSource> Prepared<H> {
 pub struct TurnCapabilities<'a> {
     pages: Pages,
     memory: Vec<Box<dyn Capability>>,
+    timers: Option<Box<dyn Capability>>,
     skills: Option<Skills<'a>>,
     added: Vec<Box<dyn Capability>>,
 }
@@ -174,13 +262,14 @@ impl std::fmt::Debug for TurnCapabilities<'_> {
             .debug_struct("TurnCapabilities")
             .field("pages", &self.pages)
             .field("memory", &self.memory.len())
+            .field("timers", &self.timers.is_some())
             .field("skills", &self.skills)
             .field("added", &self.added.len())
             .finish()
     }
 }
 
-/// A source's capability in a turn that must not act: the prompt is the
+/// A capability in a turn that must not act: the prompt is the
 /// same, and its calls are refused.
 struct Refused(Box<dyn Capability>);
 
@@ -207,8 +296,12 @@ pub(crate) fn refused_in_review(call: &ToolCall) -> ToolOutput {
 }
 
 impl TurnCapabilities<'_> {
-    /// The same capabilities with what the sources added refusing its calls.
+    /// The same capabilities with the timers and what the sources added
+    /// refusing their calls.
     pub(crate) fn for_review(mut self) -> Self {
+        self.timers = self
+            .timers
+            .map(|timers| Box::new(Refused(timers)) as Box<dyn Capability>);
         self.added = self
             .added
             .into_iter()
@@ -220,6 +313,7 @@ impl TurnCapabilities<'_> {
     pub fn list(&self) -> Vec<&dyn Capability> {
         std::iter::once(&self.pages as &dyn Capability)
             .chain(self.memory.iter().map(|memory| &**memory))
+            .chain(self.timers.as_deref())
             .chain(self.skills.as_ref().map(|skills| skills as &dyn Capability))
             .chain(self.added.iter().map(|added| &**added))
             .collect()

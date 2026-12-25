@@ -305,6 +305,7 @@ impl KvStore {
             for table in SESSION_TABLES {
                 rows::delete_all(write, table, &agent, &key)?;
             }
+            super::timers::delete_all(write, &agent, &key)?;
             delete_turn_ends(write, &agent, &key)?;
             Ok(Deleted::Deleted)
         })

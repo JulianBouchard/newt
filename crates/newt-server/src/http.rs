@@ -1,4 +1,4 @@
-//! The HTTP event API: post events or chat, read a session and its history, cancel or
+//! The HTTP event API: post events or chat, set timers, read a session and its history, cancel or
 //! fork it, follow the live feed, plus health and metrics.
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -12,7 +12,7 @@ use axum::http::header::{CONTENT_TYPE, RETRY_AFTER};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use futures_util::Stream;
 use futures_util::stream;
@@ -33,6 +33,7 @@ mod chat;
 mod error;
 mod fork;
 mod input;
+mod timers;
 mod ui_stream;
 
 const EVENT_BODY_LIMIT: usize = 2 * 1024 * 1024;
@@ -79,6 +80,14 @@ pub fn router(state: AppState) -> axum::Router {
         .route(
             "/v1/agents/{agent}/sessions/{key}/cancel",
             post(cancel_turn),
+        )
+        .route(
+            "/v1/agents/{agent}/sessions/{key}/timers",
+            get(timers::list).post(timers::set),
+        )
+        .route(
+            "/v1/agents/{agent}/sessions/{key}/timers/{id}",
+            delete(timers::delete),
         )
         .route("/v1/agents/{agent}/sessions/{key}/chat", post(chat::chat))
         .route("/v1/agents/{agent}/sessions/{key}/live", get(live))
@@ -184,13 +193,8 @@ async fn accept_event(
     key: &str,
     event: &InboundEvent,
 ) -> Result<Accepted, ApiError> {
-    if event.id.trim().is_empty() || event.id.len() > MAX_NAME_BYTES {
-        return Err(ApiError::Invalid("event id must be 1 to 200 bytes"));
-    }
-    if event.text.trim().is_empty() {
-        return Err(ApiError::Invalid("an event needs text"));
-    }
-    input::event_without_nul(event)?;
+    input::id(&event.id, "event id must be 1 to 200 bytes")?;
+    input::event_content(&event.text, event.meta.as_ref())?;
     let started = std::time::Instant::now();
     let accepted = state
         .store
