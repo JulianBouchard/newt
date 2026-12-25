@@ -493,6 +493,7 @@ Every error of this API, from a handler or from the framework (unknown route, wr
 | 413 | `payload_too_large` | Body over 2 MiB. |
 | 415 | `unsupported_media_type` | |
 | 429 | `inbox_full` | The session holds `max_pending_events` unconsumed events (5.1). |
+| 429 | `budget_reached` | The session has spent its agent's `max_dollars_per_day` (5.1). |
 | 500 | `internal` | Details are in the server log only. |
 | 503 | | `GET /healthz` when Postgres does not answer (5.8); its body is the health body, not this shape. |
 
@@ -518,6 +519,8 @@ Unknown fields are rejected. Response, status 202:
 ```
 
 A session holds at most `[agents.<name>] max_pending_events` unconsumed events (100 by default). An event that would go past it is not stored and the answer is 429 with a `Retry-After` header (seconds) and the JSON error body; send it again after a pause, with the same `id`. A repeat of an `id` the session already holds (same content) is not counted again and still answers 202 with `"duplicate": true`, even when the session is full. An `id` that was accepted before with different content is refused with 409 and the error `an event with this id and different content was already accepted`, and nothing is stored: the first event stands. "Content" is a sha256 over the event's `text` and `meta` (object keys sorted, so key order does not matter); `kind`, `policy` and `priority` are not part of it, and neither is anything else, as an event has no other body fields. Events accepted before newt stored hashes (migration `0009`) are always treated as the same content. The count and the insert happen in one statement under a per-session lock, so concurrent posts cannot go past the cap.
+
+With `[agents.<name>] max_dollars_per_day`, a session that has spent that much today answers 429 `budget_reached`, also for a repeat of an `id`, with a `Retry-After` header that counts down to midnight UTC. `GET .../sessions/{key}` then also has `spent_today`, in dollars.
 
 ### 5.2 `GET .../sessions/{key}`
 

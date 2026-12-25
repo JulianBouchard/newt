@@ -488,6 +488,11 @@ impl Storage for KvStore {
         Box::pin(async move { store.release(lease).await })
     }
 
+    fn release_for(&self, lease: &Lease, pause: Duration) -> Owned<()> {
+        let (store, lease) = (self.clone(), lease.clone());
+        Box::pin(async move { store.release_for(lease, pause).await })
+    }
+
     fn failed_attempts(&self, lease: &Lease) -> Owned<i32> {
         let lease = lease.clone();
         self.blocking(move |store| store.failed_attempts(&lease))
@@ -618,6 +623,30 @@ impl Storage for KvStore {
 
     fn due_timers(&self, limit: i64) -> Owned<Vec<DueTimer>> {
         self.blocking(move |store| store.due_timers(limit))
+    }
+
+    fn add_spend(&self, agent: &str, key: &str, day: i32, micros: i64) -> Owned<()> {
+        let (store, (agent, key)) = (self.clone(), strings([agent, key]));
+        Box::pin(async move {
+            store
+                .write(true, move |write| {
+                    let Some(mut session) = rows::session(&*write, &agent, &key)? else {
+                        return Ok(());
+                    };
+                    session.spent_micros = session.spent(day) + micros;
+                    session.spent_day = day;
+                    rows::put_session(write, &agent, &key, &session)
+                })
+                .await
+        })
+    }
+
+    fn spent(&self, agent: &str, key: &str, day: i32) -> Owned<i64> {
+        let (agent, key) = strings([agent, key]);
+        self.blocking(move |store| {
+            let session = store.read(|read| rows::session(read, &agent, &key))?;
+            Ok(session.map_or(0, |session| session.spent(day)))
+        })
     }
 
     fn timer_fired(&self, fired: DueTimer) -> Owned<()> {

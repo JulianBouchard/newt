@@ -122,6 +122,18 @@ impl ServerConfig {
             if agent.max_pending_events == 0 {
                 bail!("agent `{name}` max_pending_events must be at least 1");
             }
+            if let Some(budget) = agent.max_dollars_per_day {
+                if !budget.is_finite() || budget <= 0.0 {
+                    bail!("agent `{name}` max_dollars_per_day must be more than 0");
+                }
+                if let Some((model, _)) =
+                    self.models.iter().find(|(_, model)| model.price.is_none())
+                {
+                    bail!(
+                        "agent `{name}` has max_dollars_per_day, so every model needs a price, and `{model}` has none; add price = {{ input = ..., cached = ..., output = ... }} to [models.{model}], in dollars per million tokens"
+                    );
+                }
+            }
             if let Err(error) = newt_mcp::mcp::McpServer::check_url(&agent.mcp) {
                 bail!("agent `{name}`: mcp {error}");
             }
@@ -133,6 +145,13 @@ impl ServerConfig {
         for (model, chain) in &self.models {
             if chain.chain.is_empty() {
                 bail!("model `{model}` has an empty chain");
+            }
+            if let Some(price) = chain.price
+                && [price.input, price.cached, price.output]
+                    .iter()
+                    .any(|price| !price.is_finite() || *price < 0.0)
+            {
+                bail!("model `{model}` price must be numbers of 0 or more");
             }
             if let Some(missing) = chain
                 .chain

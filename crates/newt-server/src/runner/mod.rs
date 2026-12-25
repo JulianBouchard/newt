@@ -28,6 +28,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::backend::{Backend, Prepared};
+use crate::budget::Budgets;
 use crate::live::Topics;
 use crate::observe::events::{Observer, Observers, ServerEventKind};
 use crate::observe::metrics::Metrics;
@@ -138,6 +139,7 @@ pub(crate) struct Inner<B, M> {
     pub(crate) live_meta: HashSet<String>,
     timers: HashSet<String>,
     dry_run: HashMap<String, DryRun>,
+    budgets: Arc<Budgets>,
     memory: HashMap<String, MemoryLevel>,
     slots: Slots,
     tasks: TaskTracker,
@@ -242,6 +244,7 @@ pub struct RunnerBuilder<B, M> {
     live_meta: HashSet<String>,
     timers: HashSet<String>,
     dry_run: HashMap<String, DryRun>,
+    budgets: Arc<Budgets>,
     memory: HashMap<String, MemoryLevel>,
 }
 
@@ -325,6 +328,13 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
         self
     }
 
+    /// What sessions may spend; the same as the HTTP API's.
+    #[must_use]
+    pub fn budgets(mut self, budgets: Arc<Budgets>) -> Self {
+        self.budgets = budgets;
+        self
+    }
+
     /// Each agent's memory; [`MemoryLevel::Remember`] for an agent left out.
     #[must_use]
     pub fn memory(mut self, levels: HashMap<String, MemoryLevel>) -> Self {
@@ -344,6 +354,7 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
             live_meta,
             timers,
             dry_run,
+            budgets,
             memory,
         } = self;
         let owner = format!(
@@ -366,6 +377,7 @@ impl<B: Backend, M: Model + 'static> RunnerBuilder<B, M> {
                 live_meta,
                 timers,
                 dry_run,
+                budgets,
                 memory,
                 slots: Slots::new(config),
                 tasks: TaskTracker::new(),
@@ -399,6 +411,7 @@ impl<B: Backend, M: Model + 'static> Runner<B, M> {
             live_meta: HashSet::new(),
             timers: HashSet::new(),
             dry_run: HashMap::new(),
+            budgets: Arc::default(),
             memory: HashMap::new(),
         }
     }

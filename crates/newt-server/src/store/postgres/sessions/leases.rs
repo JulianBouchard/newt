@@ -69,6 +69,30 @@ impl PgStore {
         })
     }
 
+    pub(in crate::store::postgres) fn release_for(
+        &self,
+        lease: &Lease,
+        pause: Duration,
+    ) -> Owned<()> {
+        let pool = self.pool.clone();
+        let lease = lease.clone();
+        Box::pin(async move {
+            sqlx::query(
+                "update sessions set lease_owner = null, lease_expires_at = null, \
+                   retry_after = now() + make_interval(secs => $5) \
+                 where agent = $1 and key = $2 and lease_owner = $3 and lease_epoch = $4",
+            )
+            .bind(&lease.agent)
+            .bind(&lease.key)
+            .bind(&lease.owner)
+            .bind(lease.epoch)
+            .bind(seconds(pause))
+            .execute(&pool)
+            .await?;
+            Ok(())
+        })
+    }
+
     pub(in crate::store::postgres) fn release_with_backoff(
         &self,
         lease: &Lease,

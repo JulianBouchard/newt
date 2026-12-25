@@ -310,6 +310,19 @@ impl KvStore {
         })
     }
 
+    pub(super) async fn release_for(
+        &self,
+        lease: Lease,
+        pause: Duration,
+    ) -> Result<(), StoreError> {
+        self.update_held(lease, move |session, now| {
+            session.release();
+            session.retry_after = Some(after_seconds(now, pause.as_secs_f64()));
+        })
+        .await?;
+        Ok(())
+    }
+
     pub(super) async fn release_with_backoff(
         &self,
         lease: Lease,

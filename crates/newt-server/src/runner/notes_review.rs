@@ -84,14 +84,19 @@ async fn review_if_due<B: Backend, M: Model>(
         )
         .for_review();
     tracing::info!(agent = %lease.agent, key = %lease.key, "reviewing notes");
-    run_turn(
+    let meter = inner.budgets.meter(
+        &lease.agent,
+        &prepared.settings.model,
+        &inner.hooks.observers,
+    );
+    let reviewed = run_turn(
         &TurnDeps {
             model: &inner.model,
             host: &NoServers,
             steering: &NoSteering,
             journal: &NoJournal,
             history: &*inner.hooks.history,
-            sink: &inner.hooks.observers,
+            sink: &meter,
             cancel: &inner.turns.child_token(),
         },
         TurnInput {
@@ -116,7 +121,8 @@ async fn review_if_due<B: Backend, M: Model>(
             ..prepared.settings.turn(Lane::Background, false)
         },
     )
-    .await
-    .map_err(|failure| failure.error)?;
+    .await;
+    meter.settle(&inner.store, lease).await;
+    reviewed.map_err(|failure| failure.error)?;
     Ok(())
 }

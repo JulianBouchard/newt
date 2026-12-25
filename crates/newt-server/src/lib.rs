@@ -7,6 +7,7 @@
 //! configuration and design.
 
 pub mod backend;
+pub mod budget;
 pub mod client;
 pub mod http;
 pub mod live;

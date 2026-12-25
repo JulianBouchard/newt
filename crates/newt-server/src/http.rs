@@ -16,18 +16,19 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use futures_util::Stream;
 use futures_util::stream;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
 use self::error::{ApiError, json_errors};
+use crate::budget::Budgets;
 use crate::live::{Channel, Topics, Watch};
 use crate::observe::counters::Counter;
 use crate::observe::events::{Observers, ServerEventKind};
 use crate::observe::metrics::Metrics;
 use crate::store::cancel::CancelRequest;
 use crate::store::retention::Deleted;
-use crate::store::{AcceptError, Accepted, InboundEvent, Store, live_topic};
+use crate::store::{AcceptError, Accepted, InboundEvent, SessionStatus, Store, live_topic};
 
 mod chat;
 mod error;
@@ -56,6 +57,8 @@ pub struct AppState {
     pub live_stream: Arc<HashSet<String>>,
     /// Agents on a dry run, which `GET /v1/agents/{agent}` tells.
     pub dry_run: Arc<HashSet<String>>,
+    /// What sessions may spend; the same as the runner's.
+    pub budgets: Arc<Budgets>,
     /// The runner's load, reported by `/healthz`.
     pub metrics: Arc<Metrics>,
 }
@@ -213,6 +216,10 @@ async fn accept_event(
     input::id(&event.id, "event id must be 1 to 200 bytes")?;
     input::event_content(&event.text, event.meta.as_ref())?;
     let started = std::time::Instant::now();
+    if let Some(wait) = state.budgets.wait(&state.store, agent, key).await? {
+        state.metrics.count(Counter::EventsLimited);
+        return Err(ApiError::BudgetReached(wait));
+    }
     let accepted = state
         .store
         .accept_event(
@@ -292,7 +299,21 @@ async fn session_status(
         .session_status(&agent, &key)
         .await?
         .ok_or(ApiError::NotFound)?;
-    Ok(Json(status).into_response())
+    let spent_today = state.budgets.spent(&state.store, &agent, &key).await?;
+    Ok(Json(StatusBody {
+        status,
+        spent_today,
+    })
+    .into_response())
+}
+
+#[derive(Debug, Serialize)]
+struct StatusBody {
+    #[serde(flatten)]
+    status: SessionStatus,
+    /// In dollars, for an agent with a budget.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    spent_today: Option<f64>,
 }
 
 async fn delete_session(

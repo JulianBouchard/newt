@@ -16,6 +16,7 @@ use std::time::Instant;
 use anyhow::{Context, bail};
 use newt_mcp::home::{HomeBackend, HomeServer};
 use newt_otlp::{OtlpConfig, OtlpSink};
+use newt_server::budget::Budgets;
 use newt_server::http::{self, AppState};
 use newt_server::live;
 use newt_server::observe::events::{ServerEventKind, TurnEvents};
@@ -156,6 +157,7 @@ impl Newt {
         drop(stores);
         let routes = Routes::with_providers(&config, &providers)?;
         drop(providers);
+        let budgets = Arc::new(budgets(&config));
         let mut runner = Runner::builder(store.clone(), backend, routes)
             .config(RunnerConfig {
                 max_sessions: config.runner.max_sessions,
@@ -170,6 +172,7 @@ impl Newt {
             .live_stream(access.live_stream.clone())
             .live_meta(access.live_meta.clone())
             .timers(access.timers)
+            .budgets(Arc::clone(&budgets))
             .dry_run(access.dry_run.clone())
             .memory(access.memory);
         if let Some(policy) = failures {
@@ -201,6 +204,7 @@ impl Newt {
             observers: runner.observers(),
             live_meta: Arc::new(access.live_meta),
             live_stream: Arc::new(access.live_stream),
+            budgets,
             dry_run: Arc::new(access.dry_run.into_keys().collect()),
             metrics: runner.metrics(),
         };
@@ -388,6 +392,19 @@ fn agent_access(config: &ServerConfig) -> anyhow::Result<AgentAccess> {
         access.tokens.insert(name.clone(), token);
     }
     Ok(access)
+}
+
+fn budgets(config: &ServerConfig) -> Budgets {
+    let agents = config.agents.iter();
+    let models = config.models.iter();
+    Budgets {
+        per_day: agents
+            .filter_map(|(name, agent)| Some((name.clone(), agent.max_dollars_per_day?)))
+            .collect(),
+        prices: models
+            .filter_map(|(name, model)| Some((name.clone(), model.price?)))
+            .collect(),
+    }
 }
 
 async fn shutdown_signal() {
