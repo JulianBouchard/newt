@@ -32,6 +32,7 @@ mod rows;
 mod sessions;
 #[cfg(feature = "sled")]
 pub mod sled;
+mod timers;
 mod turns;
 
 use std::collections::HashMap;
@@ -50,6 +51,7 @@ use super::cancel::CancelRequest;
 use super::checkpoints::CompactionState;
 use super::fork::{Fork, ForkError, HistoryEntry};
 use super::retention::{Deleted, Pruned, Retention};
+use super::timers::{DueTimer, SetTimerError, Timer};
 use super::turn_start::{Begun, NextTurn};
 use super::{
     AcceptError, Accepted, Durability, InboundEvent, LiveDetail, LiveEvent, Notifications,
@@ -596,6 +598,31 @@ impl Storage for KvStore {
                 Ok(rows::get(read, &keys::session(keys::NOTES, &agent, &key))?.unwrap_or_default())
             })
         })
+    }
+
+    fn set_timer(&self, agent: &str, key: &str, timer: Timer) -> Owned<(), SetTimerError> {
+        let (store, (agent, key)) = (self.clone(), strings([agent, key]));
+        Box::pin(async move { store.set_timer(agent, key, timer).await })
+    }
+
+    fn timers(&self, agent: &str, key: &str) -> Owned<Vec<Timer>> {
+        let (agent, key) = strings([agent, key]);
+        self.blocking(move |store| store.timers(&agent, &key))
+    }
+
+    fn delete_timer(&self, agent: &str, key: &str, id: &str) -> Owned<bool> {
+        let (store, (agent, key)) = (self.clone(), strings([agent, key]));
+        let id = id.to_owned();
+        Box::pin(async move { store.delete_timer(agent, key, id).await })
+    }
+
+    fn due_timers(&self, limit: i64) -> Owned<Vec<DueTimer>> {
+        self.blocking(move |store| store.due_timers(limit))
+    }
+
+    fn timer_fired(&self, fired: DueTimer) -> Owned<()> {
+        let store = self.clone();
+        Box::pin(async move { store.timer_fired(fired).await })
     }
 
     fn set_notes(&self, lease: &Lease, notes: Notes) -> Owned<(), CommitError> {

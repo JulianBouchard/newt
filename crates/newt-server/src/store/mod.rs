@@ -12,6 +12,7 @@ pub mod journal;
 pub mod kv;
 pub mod postgres;
 pub mod retention;
+pub mod timers;
 pub mod turn_start;
 
 pub use events::{
@@ -38,6 +39,7 @@ use cancel::CancelRequest;
 use checkpoints::CompactionState;
 use fork::{Fork, ForkError, HistoryEntry};
 use retention::{Deleted, Pruned, Retention};
+use timers::{DueTimer, SetTimerError, Timer};
 use turn_start::{Begun, NextTurn};
 
 /// The longest a session waits after failed turns, in seconds.
@@ -283,6 +285,25 @@ pub trait Storage: std::fmt::Debug + Send + Sync + 'static {
 
     /// Replaces the session's notes, while `lease` holds it.
     fn set_notes(&self, lease: &Lease, notes: Notes) -> Owned<(), CommitError>;
+
+    /// Keeps a timer for the session, creating the session, in place of the
+    /// one with the same id. [`SetTimerError::Full`] when it would be one more
+    /// than [`timers::MAX_TIMERS`].
+    fn set_timer(&self, agent: &str, key: &str, timer: Timer) -> Owned<(), SetTimerError>;
+
+    /// The session's timers, soonest first.
+    fn timers(&self, agent: &str, key: &str) -> Owned<Vec<Timer>>;
+
+    /// Deletes one timer; false when there was none.
+    fn delete_timer(&self, agent: &str, key: &str, id: &str) -> Owned<bool>;
+
+    /// The first due timer of up to `limit` sessions, longest due first: one
+    /// each, so a session that cannot take its timers holds up no other.
+    fn due_timers(&self, limit: i64) -> Owned<Vec<DueTimer>>;
+
+    /// Deletes a timer whose event was accepted, unless it was set again to
+    /// something else since.
+    fn timer_fired(&self, fired: DueTimer) -> Owned<()>;
 
     /// Counts a failed compaction and backs the next one off exponentially
     /// from `base_seconds`, at most a day; returns the failures so far.

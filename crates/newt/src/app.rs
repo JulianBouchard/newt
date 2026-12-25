@@ -167,6 +167,8 @@ impl Newt {
             })
             .live(live_topics.clone())
             .live_stream(access.live_stream.clone())
+            .live_meta(access.live_meta.clone())
+            .timers(access.timers)
             .memory(access.memory);
         if let Some(policy) = failures {
             runner = runner.failures(policy.part);
@@ -336,6 +338,7 @@ struct AgentAccess {
     live_stream: HashSet<String>,
     max_pending: HashMap<String, usize>,
     memory: HashMap<String, MemoryLevel>,
+    timers: HashSet<String>,
 }
 
 fn agent_access(config: &ServerConfig) -> anyhow::Result<AgentAccess> {
@@ -346,6 +349,7 @@ fn agent_access(config: &ServerConfig) -> anyhow::Result<AgentAccess> {
         live_stream: HashSet::new(),
         max_pending: HashMap::new(),
         memory: HashMap::new(),
+        timers: HashSet::new(),
     };
     for (name, agent) in &config.agents {
         let token = std::env::var(&agent.token_env)
@@ -369,6 +373,9 @@ fn agent_access(config: &ServerConfig) -> anyhow::Result<AgentAccess> {
         access
             .max_pending
             .insert(name.clone(), agent.max_pending_events);
+        if agent.timers {
+            access.timers.insert(name.clone());
+        }
         access.memory.insert(name.clone(), agent.memory);
         access.tokens.insert(name.clone(), token);
     }

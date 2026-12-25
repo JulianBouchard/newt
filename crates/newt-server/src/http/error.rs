@@ -17,6 +17,7 @@ pub(super) const RETRY_AFTER_SECONDS: &str = "2";
 pub(super) enum ApiError {
     Unauthorized,
     NotFound,
+    NoTimer,
     TurnNotRunning,
     Invalid(&'static str),
     Conflict {
@@ -53,6 +54,11 @@ impl IntoResponse for ApiError {
                 "missing or wrong token",
             ),
             Self::NotFound => error_response(StatusCode::NOT_FOUND, "not_found", "no such session"),
+            Self::NoTimer => error_response(
+                StatusCode::NOT_FOUND,
+                "timer_not_found",
+                "the session holds no timer with this id; it may have gone off",
+            ),
             Self::TurnNotRunning => error_response(
                 StatusCode::CONFLICT,
                 "turn_not_running",

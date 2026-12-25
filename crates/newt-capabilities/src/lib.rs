@@ -1,13 +1,15 @@
 //! What an agent can do beyond newt's turn: read workspace pages
 //! ([`workspace::Pages`]), load skills ([`skills::Skills`]), remember facts
-//! ([`memory::Memory`]), keep notes on a person ([`notes::NotesTool`]) and
-//! search the conversation ([`history_search::HistorySearch`]). Each is a
+//! ([`memory::Memory`]), keep notes on a person ([`notes::NotesTool`]),
+//! search the conversation ([`history_search::HistorySearch`]) and wake its
+//! own session later ([`timers::Timers`]). Each is a
 //! [`Capability`](newt_core::capability::Capability) built for one turn; leave one out and the agent has no trace of it.
 
 pub mod history_search;
 pub mod memory;
 pub mod notes;
 pub mod skills;
+pub mod timers;
 pub mod workspace;
 
 use newt_core::message::ToolCall;

@@ -21,7 +21,7 @@ pub const CASES: usize = 64;
 pub const ERROR_CODES: &[(u16, &[&str])] = &[
     (400, &["invalid_request"]),
     (401, &["unauthorized"]),
-    (404, &["not_found"]),
+    (404, &["not_found", "timer_not_found"]),
     (405, &["method_not_allowed"]),
     (
         409,
@@ -31,6 +31,7 @@ pub const ERROR_CODES: &[(u16, &[&str])] = &[
             "session_running",
             "session_exists",
             "live_frames_gone",
+            "too_many_timers",
         ],
     ),
     (413, &["payload_too_large"]),

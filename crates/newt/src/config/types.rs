@@ -191,6 +191,9 @@ pub struct Agent {
     /// What the agent keeps between turns beyond its conversation.
     #[serde(default)]
     pub memory: MemoryLevel,
+    /// Give the agent tools to wake its own session later.
+    #[serde(default)]
+    pub timers: bool,
 }
 
 pub(super) const fn default_max_pending_events() -> usize {

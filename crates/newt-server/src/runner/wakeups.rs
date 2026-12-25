@@ -155,6 +155,7 @@ impl<B: Backend, M: Model + 'static> Runner<B, M> {
 
     pub async fn sweep(&self) {
         let started = std::time::Instant::now();
+        self.fire_due_timers().await;
         let mut woken = 0;
         match self.inner.store.sessions_needing_work(SWEEP_LIMIT).await {
             Ok(sessions) => {

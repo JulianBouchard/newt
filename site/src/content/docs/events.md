@@ -10,6 +10,7 @@ Your app talks to newt over a small HTTP API. The agent and the session key go i
 | Method and path | What it does |
 |---|---|
 | `POST /v1/agents/{agent}/sessions/{key}/events` | Send an event |
+| `POST /v1/agents/{agent}/sessions/{key}/timers` | Send an event later |
 | `GET /v1/agents/{agent}/sessions/{key}` | Session status |
 | `GET /v1/agents/{agent}/sessions/{key}/live` | Live feed |
 | `GET /v1/agents/{agent}/sessions/{key}/history` | What history kept |
@@ -37,6 +38,26 @@ A few optional fields:
 
 All the fields and status codes are in [Protocol 5.1](../protocol/#51-post-events).
 
+## Send an event later
+
+Want the agent to check in on Monday at nine? Set a timer. It's the same event, with a `due_at`:
+
+```sh
+curl localhost:7878/v1/agents/assistant/sessions/ana/timers \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{ "id": "check-in", "due_at": "2027-01-04T09:00:00+01:00", "text": "Ask Ana how her first week went." }'
+```
+
+When it's time, newt puts the event in Ana's session, and the agent answers it with the whole conversation in front of it. It goes off once, even if newt crashes halfway or you run several of them. If newt was down at nine, it goes off when newt is back.
+
+Post the same `id` again to change it. `GET .../timers` lists what's set and `DELETE .../timers/check-in` cancels it.
+
+The agent can do this itself. Set `timers = true` for it in `server.toml` and it gets a `set_timer` and a `cancel_timer` tool, so when it says "I'll check back on Thursday", it does. It writes itself a note, and gets the note back when the timer goes off. It also gets told what time it is at the start of each turn, since models don't know.
+
+Timers don't repeat. For something weekly, set the next one when this one goes off.
+
+[Protocol 5.11](../protocol/#511-timers) has the details.
+
 ## Show progress in your app
 
 ```sh
@@ -49,7 +70,7 @@ The person's replies don't come through the feed. They go out through your own t
 
 ## Delete a customer's data
 
-`DELETE` removes everything newt stored for the session: its events, history, checkpoints, journal and live feed. Use it when a customer leaves or asks you to erase their data, newt never deletes history on its own. If a turn is running you get a `409`, so try again once it's done.
+`DELETE` removes everything newt stored for the session: its events, timers, history, checkpoints, journal and live feed. Use it when a customer leaves or asks you to erase their data, newt never deletes history on its own. If a turn is running you get a `409`, so try again once it's done.
 
 ## See also
 

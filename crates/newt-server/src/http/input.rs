@@ -1,7 +1,6 @@
 use serde_json::Value;
 
-use super::ApiError;
-use crate::store::InboundEvent;
+use super::{ApiError, MAX_NAME_BYTES};
 
 const NUL_MESSAGE: &str = "text must not contain a NUL character";
 
@@ -23,10 +22,20 @@ fn json_has_nul(value: &Value) -> bool {
     }
 }
 
-pub(super) fn event_without_nul(event: &InboundEvent) -> Result<(), ApiError> {
-    no_nul(&event.id)?;
-    no_nul(&event.text)?;
-    if event.meta.as_ref().is_some_and(json_has_nul) {
+/// What an event's or a timer's own id must be; `wrong` says so.
+pub(super) fn id(id: &str, wrong: &'static str) -> Result<(), ApiError> {
+    if id.trim().is_empty() || id.len() > MAX_NAME_BYTES {
+        return Err(ApiError::Invalid(wrong));
+    }
+    no_nul(id)
+}
+
+pub(super) fn event_content(text: &str, meta: Option<&Value>) -> Result<(), ApiError> {
+    if text.trim().is_empty() {
+        return Err(ApiError::Invalid("an event needs text"));
+    }
+    no_nul(text)?;
+    if meta.is_some_and(json_has_nul) {
         return Err(ApiError::Invalid(NUL_MESSAGE));
     }
     Ok(())
